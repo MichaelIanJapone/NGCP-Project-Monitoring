@@ -1,0 +1,112 @@
+.queue-tabs {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.queue-tabs .ui-button[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--surface);
+}
+.queue-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+.queue-counts button {
+  text-align: left;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.queue-counts button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.queue-counts strong {
+  font-size: 1.45rem;
+  line-height: 1.2;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.queue-toolbar {
+  justify-content: space-between;
+}
+.queue .work-table {
+  min-width: 1180px;
+}
+.queue .work-table :is(th, td) {
+  padding-inline: 1rem;
+}
+.queue .work-table th:first-child {
+  min-width: 250px;
+  padding-left: 1.3rem;
+}
+.queue .work-table :is(th, td):nth-child(n + 4) {
+  white-space: nowrap;
+}
+.queue-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  min-width: 0;
+}
+.queue-multiple {
+  grid-column: 1/-1;
+}
+.queue-multiple label {
+  font-weight: 500;
+}
+.queue-panel-heading {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.queue-component {
+  border-bottom: 1px solid var(--line);
+}
+.queue-component:last-child {
+  border-bottom: 0;
+}
+.queue-editor .plant-form-actions {
+  z-index: 1;
+}
+@media (max-width: 560px) {
+  .queue-editor-fields {
+    grid-template-columns: 1fr;
+  }
+  .queue-tabs {
+    gap: 0.35rem;
+  }
+  .queue-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.queue-toolbar-actions,
+.memo-letter-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.memo-letter-actions {
+  margin-top: 0.5rem;
+}
+.memo-letter-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.activity-details .plant-form :is(textarea, select) {
+  background: var(--surface);
+  color: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}

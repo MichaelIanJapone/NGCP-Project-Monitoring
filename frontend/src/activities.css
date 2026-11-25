@@ -1,0 +1,225 @@
+.work-heading {
+  padding: 4px 0 24px;
+}
+.work-heading h1 {
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+  font-weight: 750;
+  margin: 0.6rem 0 0.4rem;
+}
+.work-heading > p:last-child,
+.work-count,
+.work-rule {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.work-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.work-tools,
+.work-pager {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 1rem 1.3rem;
+}
+.work-types {
+  border-bottom: 1px solid var(--line);
+}
+.work-tools .ui-button[aria-pressed="true"] {
+  background: #eaf2fe;
+  color: #1556a9;
+  border-color: #9abce8;
+}
+.work-search {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: min(100%, 340px);
+  padding: 0 0.65rem;
+  border: 1px solid #bdcadd;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.work-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  font-size: 0.85rem;
+  padding: 0.55rem 0;
+}
+.work-search:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.work-search input:focus-visible {
+  outline: none;
+}
+.work-tools select {
+  border: 1px solid #bdcadd;
+  border-radius: 8px;
+  min-height: 41px;
+  max-width: 100%;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.6rem;
+}
+.work-count {
+  padding: 0 1.3rem 0.75rem;
+}
+.work-scroll {
+  overflow: auto;
+}
+.work-table {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.86rem;
+}
+.work-table th,
+.work-table td {
+  padding: 0.85rem 0.8rem;
+  border-bottom: 1px solid #e9eff6;
+}
+.work-table th:first-child {
+  padding-left: 1.3rem;
+  min-width: 200px;
+}
+.work-table thead {
+  background: #f3f7fb;
+  color: #526985;
+  font-size: 0.73rem;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+.work-table tbody tr:hover {
+  background: #f7faff;
+}
+.work-table small,
+.activity-summary small {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 450;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+.work-record {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-align: left;
+  font-weight: 700;
+}
+.work-record:hover {
+  text-decoration: underline;
+}
+.work-date {
+  white-space: nowrap;
+}
+.elapsed-clock {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+}
+.elapsed-clock strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.clock-status {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  color: #546780;
+}
+.clock-status i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.clock-status.green {
+  color: #168052;
+}
+.clock-status.amber {
+  color: #87570b;
+}
+.clock-status.red {
+  color: #b43645;
+}
+.work-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.7rem;
+  min-height: 185px;
+  padding: 1rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.work-rule {
+  border-top: 1px solid var(--line);
+  padding: 0.85rem 1.3rem;
+  font-size: 0.78rem;
+}
+.work-pager {
+  justify-content: flex-end;
+  padding: 0.65rem 1rem;
+  font-size: 0.8rem;
+}
+.activity-details {
+  width: min(100%, 580px);
+}
+.activity-summary {
+  margin: 1rem 0;
+  padding: 1rem;
+  border-radius: 10px;
+  background: #f3f7fb;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+.activity-details section {
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--line);
+}
+.activity-details dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  font-size: 0.84rem;
+}
+.activity-details dt {
+  color: var(--muted);
+}
+.activity-details dd {
+  white-space: nowrap;
+}
+.activity-details ul {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+}
+.activity-details li {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+.activity-details a {
+  color: var(--blue);
+  text-decoration: underline;
+}
+@media (max-width: 580px) {
+  .work-tools,
+  .work-rule {
+    padding: 0.75rem;
+  }
+  .work-count {
+    padding-left: 0.75rem;
+  }
+}

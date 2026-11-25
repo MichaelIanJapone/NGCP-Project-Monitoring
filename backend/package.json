@@ -1,0 +1,47 @@
+{
+  "name": "ngcp-project-monitoring-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build && node --watch dist/src/server.js",
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "test": "vitest run tests",
+    "seed": "npm run build && node dist/prisma/seed.js",
+    "db:deploy": "prisma migrate deploy",
+    "postinstall": "prisma generate",
+    "manager:create": "npm run build && node dist/scripts/create-manager.js",
+    "access:import": "npm run build && node dist/scripts/import-access.js"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "argon2": "^0.44.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0",
+    "nodemailer": "10.6.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.0",
+    "@types/cors": "^2.8.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/supertest": "^6.0.0",
+    "prisma": "7.10.1",
+    "supertest": "^7.1.0",
+    "typescript": "~5.9.0",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  },
+  "overrides": {
+    "effect": "3.22.1"
+  }
+}

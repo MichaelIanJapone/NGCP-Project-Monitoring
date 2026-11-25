@@ -1,0 +1,196 @@
+.account-wrap .theme-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  margin-bottom: 0.5rem;
+}
+.login-card {
+  position: relative;
+}
+.login-card .theme-toggle {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e8f2ee;
+  background: #101a1b;
+  --nav: #172324;
+  --surface: #192728;
+  --surface-secondary: #223233;
+  --muted: #aabdb7;
+  --line: #344749;
+  --blue: #89d8b7;
+  --night-hover: #263a38;
+  --night-accent: #233d35;
+  --night-input: #142122;
+}
+:root[data-theme="dark"] :is(.main, .login) {
+  background: #101a1b;
+}
+:root[data-theme="dark"]
+  :is(
+    .login-card,
+    .details,
+    .plant-modal,
+    .account-menu,
+    .skip-link
+  ) {
+  color: inherit;
+  background: var(--surface);
+  border-color: var(--line);
+}
+:root[data-theme="dark"]
+  :is(
+    .sidebar,
+    .sidebar nav a,
+    .account,
+    .main h1,
+    .timeline-heading h2,
+    .main .kpi-label,
+    .plant-link,
+    .plant-empty strong
+  ) {
+  color: #e8f2ee;
+}
+:root[data-theme="dark"]
+  :is(
+    .nav-caption,
+    .sidebar .brand small,
+    .login-card .brand small,
+    .account small,
+    .main .eyebrow,
+    .plant-muted,
+    .plant-arrow,
+    .plant-date svg
+  ) {
+  color: var(--muted);
+}
+:root[data-theme="dark"]
+  .main
+  :is(.page-header, .directory-heading, .work-heading)
+  .eyebrow {
+  color: var(--muted);
+}
+:root[data-theme="dark"]
+  :is(
+    .account,
+    .placeholder-icon,
+    .timeline-table tbody tr:nth-child(even),
+    .plant-facts,
+    .plant-source summary,
+    .plant-location-options label,
+    .import-guide,
+    .import-preview,
+    .activity-summary
+  ) {
+  background: var(--surface-secondary);
+}
+:root[data-theme="dark"]
+  :is(.placeholder-icon, .import-guide code, .plant-source) {
+  color: #c1d8d0;
+}
+:root[data-theme="dark"]
+  :is(
+    .sidebar nav a:hover,
+    .account-menu [data-highlighted],
+    .timeline-table tbody tr:hover
+  ),
+:root[data-theme="dark"]
+  .main
+  :is(.directory-table, .work-table)
+  tbody
+  tr:is(:hover, :focus-within) {
+  background: var(--night-hover);
+  color: #e8f2ee;
+}
+:root[data-theme="dark"]
+  :is(
+    .sidebar nav a.active,
+    .avatar,
+    .main .plant-icon,
+    .main .work-tools .ui-button[aria-pressed="true"],
+    .plant-status,
+    .directory-notice
+  ) {
+  background: var(--night-accent);
+  color: var(--blue);
+  border-color: #436457;
+}
+:root[data-theme="dark"] .brand-wordmark {
+  background: #fff;
+}
+:root[data-theme="dark"]
+  :is(input:not([type="checkbox"]), select, .plant-entry-modal select) {
+  background: var(--night-input);
+  border-color: #48605b;
+  color: #e8f2ee;
+}
+:root[data-theme="dark"] :is(.directory-search, .work-search) {
+  background: var(--night-input);
+  border-color: #48605b;
+}
+:root[data-theme="dark"] :is(.directory-search, .work-search) input {
+  background: transparent;
+}
+:root[data-theme="dark"] .ui-button:not(.account, .primary) {
+  color: #e8f2ee;
+  background: var(--surface-secondary);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] .ui-button:not(.account, .primary):hover {
+  background: var(--night-hover);
+}
+:root[data-theme="dark"] .main .kpi:hover:not(:disabled),
+:root[data-theme="dark"] .main .kpi[aria-pressed="true"]:not(.blue) {
+  background: var(--night-accent);
+  border-color: #68917f;
+}
+:root[data-theme="dark"]
+  .main
+  :is(.timeline-table, .directory-table, .work-table)
+  thead {
+  color: #c0d1cb;
+}
+:root[data-theme="dark"]
+  .main
+  :is(.directory-table, .work-table, .timeline-table)
+  :is(th, td) {
+  border-bottom-color: var(--line);
+}
+:root[data-theme="dark"] :is(.skeleton, .track) {
+  background: #3c5153;
+}
+:root[data-theme="dark"] .plot {
+  background-image: linear-gradient(to right, #3c5153 1px, transparent 1px);
+}
+:root[data-theme="dark"] :is(.marker.etc, .legend i.legend-etc) {
+  background: #d4e5eb;
+}
+:root[data-theme="dark"]
+  :is(
+    .cod-date,
+    .timeline-table tbody small.interim-label,
+    .clock-status.amber
+  ) {
+  color: #f2c781;
+}
+:root[data-theme="dark"] :is(.gap, .clock-status.green) {
+  color: #8de3bc;
+}
+:root[data-theme="dark"] :is(.gap.missing-text, .clock-status.neutral) {
+  color: var(--muted);
+}
+:root[data-theme="dark"] :is(.mismatch-text, .clock-status.red) {
+  color: #ffadb4;
+}
+:root[data-theme="dark"] .error {
+  color: #ffadb4 !important;
+}
+:root[data-theme="dark"] .plant-entry-modal .plant-form-actions {
+  background: var(--surface);
+}
+:root[data-theme="dark"] .recharts-cartesian-axis-tick-value {
+  fill: var(--muted);
+}

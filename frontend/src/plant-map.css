@@ -1,0 +1,61 @@
+.plant-map {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.plant-map-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.75rem 1.4rem;
+  font-size: 0.82rem;
+}
+.plant-map-caption span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.plant-map-caption i {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: #1764a0;
+}
+.plant-map-canvas {
+  height: clamp(320px, 55vh, 560px);
+  background: #d8e5ed;
+  isolation: isolate;
+  z-index: 0;
+}
+.plant-map-canvas .plant-map-pin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #1764a0;
+  color: white;
+  font-weight: 750;
+  box-shadow: 0 1px 5px #0006;
+}
+.plant-map-caption i.approximate,
+.plant-map-canvas .plant-map-pin.approximate {
+  background: #a05414;
+}
+.plant-map-popup p {
+  margin: 0 0 0.45rem;
+  color: #46576a;
+}
+.plant-map-popup button,
+.plant-map details button {
+  display: block;
+  text-align: left;
+  text-decoration: underline;
+  padding: 0.25rem 0;
+}
+.plant-map details {
+  padding: 0.75rem 1.4rem;
+  font-size: 0.85rem;
+}
+.plant-map summary {
+  cursor: pointer;
+}

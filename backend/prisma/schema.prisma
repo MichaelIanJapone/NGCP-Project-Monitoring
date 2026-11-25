@@ -1,0 +1,522 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Access: Categories of Grid Connection
+model ConnectionCategory {
+  id              String  @id @default(uuid())
+  legacyId        Int?    @unique
+  categories      String?
+  studyByCategory Study[]
+}
+
+/// Access: GEA Status
+model GeaStatus {
+  id         String  @id @default(uuid())
+  legacyId   Int?    @unique
+  geaStatus  String?
+  plantByGea Plant[]
+}
+
+/// Access: Grid Connection Requirements
+model ConnectionRequirement {
+  id                                  String        @id @default(uuid())
+  legacyId                            Int?          @unique
+  studyId                             String?
+  study                               Study?        @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  detailsOfGridConnectionRequirements String?
+  componentId                         String?
+  component                           TdpComponent? @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@index([studyId])
+  @@index([componentId])
+}
+
+/// Access: Memo Request Lists
+model Memo {
+  events                                       ActivityEvent[]
+  documents                                    SupportingDocument[]
+  id                                           String               @id @default(uuid())
+  legacyId                                     Int?                 @unique
+  title                                        String?
+  plants                                       MemoPlantsLink[]
+  types                                        MemoTypesLink[]
+  engineerId                                   String?
+  engineer                                     Personnel?           @relation(fields: [engineerId], references: [id], onDelete: Restrict)
+  dateAssigned                                 DateTime?            @db.Timestamp(3)
+  dateStartedByEngineer                        DateTime?            @db.Timestamp(3)
+  dateSubmissionForReview                      DateTime?            @db.Timestamp(3)
+  dateUploadedToDash                           DateTime?            @db.Timestamp(3)
+  dashLink                                     String?
+  dateForwardedToRra                           DateTime?            @db.Timestamp(3)
+  memoCopyLink                                 String?
+  status                                       String?
+  memoCounter                                  String?
+  detailsOfApprovedInterimConnection           String?
+  estimatedTargetCompletionOfInterimConnection DateTime?            @db.Timestamp(3)
+  newTargetCodEtc                              DateTime?            @db.Timestamp(3)
+  remarks                                      String?
+  letterId                                     String?              @unique
+  letter                                       MemoLetter?          @relation(fields: [letterId], references: [id])
+
+  @@index([engineerId])
+}
+
+/// Access: Memo Request Type
+model MemoType {
+  id          String          @id @default(uuid())
+  legacyId    Int?            @unique
+  memoByTypes MemoTypesLink[]
+  memoType    String?
+}
+
+/// Access: NGCP Region-District
+model RegionDistrict {
+  id                 String       @id @default(uuid())
+  legacyId           Int?         @unique
+  regionDistrict     String?
+  ngcpArea           String?
+  substationByRegion Substation[]
+}
+
+/// Access: NGCP Substation
+model Substation {
+  id               String          @id @default(uuid())
+  legacyId         Int?            @unique
+  grid             String?
+  substationName   String?
+  regionId         String?
+  region           RegionDistrict? @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  locationId       String?
+  location         Location?       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  substationStatus String?
+  otcaBySubstation Otca[]
+  plantsByConnection Plant[]
+
+  @@index([regionId])
+  @@index([locationId])
+}
+
+/// Access: OTCA (PASS COTA-COTA Stage) List
+model Otca {
+  events                                 ActivityEvent[]
+  documents                              SupportingDocument[]
+  id                                     String               @id @default(uuid())
+  legacyId                               Int?                 @unique
+  number                                 Int?
+  status                                 String?
+  applicationDate                        DateTime?            @db.Timestamp(3)
+  engineerId                             String?
+  engineer                               Personnel?           @relation(fields: [engineerId], references: [id], onDelete: Restrict)
+  plants                                 OtcaPlantsLink[]
+  powerPlantNameAsApplied                String?
+  plantCapacityInMwacAsApplied           Int?
+  targetCommercialOperationDateAsApplied DateTime?            @db.Timestamp(3)
+  plantSLocationLattitude                Decimal?
+  plantSLocationLongitude                Decimal?
+  substationId                           String?
+  substation                             Substation?          @relation(fields: [substationId], references: [id], onDelete: Restrict)
+  voltageId                              String?
+  voltage                                Voltage?             @relation(fields: [voltageId], references: [id], onDelete: Restrict)
+  methodOfConnection                     String?
+  connectionConfiguration                String?
+  proposedConnectionScheme               String?
+  activePassDeadline                     DateTime?            @db.Timestamp(3)
+  cotaStartDate                          DateTime?            @db.Timestamp(3)
+  cotaStopDate                           DateTime?            @db.Timestamp(3)
+  cotaResumeDate                         DateTime?            @db.Timestamp(3)
+  cotaSubmissionDateForReview            DateTime?            @db.Timestamp(3)
+  cotaDashUploadingDate                  DateTime?            @db.Timestamp(3)
+  cotaDashLink                           String?
+  cotaReleasedDateToRra                  DateTime?            @db.Timestamp(3)
+  cotaDocumentLink                       String?
+  cotaStatus                             String?
+  cotaCounterStatus                      String?
+  proceedToSisStage                      String?
+  studyId                                String?
+  study                                  Study?               @relation(fields: [studyId], references: [id], onDelete: Restrict)
+
+  @@index([engineerId])
+  @@index([substationId])
+  @@index([voltageId])
+  @@index([studyId])
+}
+
+/// Access: OTCA (SIS-FS Stage) List
+model Study {
+  events                                       ActivityEvent[]
+  documents                                    SupportingDocument[]
+  id                                           String                  @id @default(uuid())
+  legacyId                                     Int?                    @unique
+  connectionRequirementByStudy                 ConnectionRequirement[]
+  otcaByStudy                                  Otca[]
+  sisCode                                      String?
+  targetStartDateInOos                         DateTime?               @db.Timestamp(3)
+  engineerId                                   String?
+  engineer                                     Personnel?              @relation(fields: [engineerId], references: [id], onDelete: Restrict)
+  sisCreatorType                               String?
+  providerId                                   String?
+  provider                                     Provider?               @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  sisReportType                                String?
+  plants                                       StudyPlantsLink[]
+  powerPlantNameAsReflectedInTheSisReport      String?
+  plantCapacityInMwacAsReflectedInTheSisReport String?
+  actualStartDateOfSisEngineer                 DateTime?               @db.Timestamp(3)
+  finalSubmissionDateOfQsp                     DateTime?               @db.Timestamp(3)
+  sisSubmissionDateForReview                   DateTime?               @db.Timestamp(3)
+  sisDashUploadingDate                         DateTime?               @db.Timestamp(3)
+  sisDashLink                                  String?
+  sisReleasedDateToRra                         DateTime?               @db.Timestamp(3)
+  sisStopDate                                  DateTime?               @db.Timestamp(3)
+  sisResumeDate                                DateTime?               @db.Timestamp(3)
+  sisDocumentLink                              String?
+  status                                       String?
+  sisReportCounter                             String?
+  sisOtcaCounter                               String?
+  categoryId                                   String?
+  category                                     ConnectionCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  fsStatus                                     String?
+
+  @@index([engineerId])
+  @@index([providerId])
+  @@index([categoryId])
+}
+
+/// Access: Power Plant Connection Voltage Level
+model Voltage {
+  id            String  @id @default(uuid())
+  legacyId      Int?    @unique
+  otcaByVoltage Otca[]
+  voltageLevel  String?
+}
+
+/// Access: Power Plant List
+model Plant {
+  id                                String               @id @default(uuid())
+  legacyId                          Int?                 @unique
+  memoByPlants                      MemoPlantsLink[]
+  otcaByPlants                      OtcaPlantsLink[]
+  studyByPlants                     StudyPlantsLink[]
+  name                              String?
+  company                           String?
+  typeId                            String?
+  type                              PlantType?           @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  ratedMwacCapacityAsPerDoeFile     Float?
+  connectionSubstationId           String?
+  connectionSubstation             Substation?           @relation(fields: [connectionSubstationId], references: [id], onDelete: Restrict)
+  locations                         PlantLocationsLink[]
+  doeTargetCod                      DateTime?            @db.Timestamp(3)
+  plantStatus                       String?
+  completionPercent                 Decimal?
+  latestCod                         DateTime?            @db.Timestamp(3)
+  includedInDoeTaskForce200Projects String?
+  geaId                             String?
+  gea                               GeaStatus?           @relation(fields: [geaId], references: [id], onDelete: Restrict)
+  doeStatus                         String?
+  planningRiskStatus                String?
+  sisCompletedAsReported            Boolean              @default(false)
+  connectionStatusId                String?
+  connectionStatus                  ConnectionStatus?    @relation(fields: [connectionStatusId], references: [id], onDelete: Restrict)
+  groupImplementor                  String?
+  interimCovered                    Boolean              @default(false)
+  assignments                       Assignment[]
+
+  @@index([typeId])
+  @@index([geaId])
+  @@index([connectionSubstationId])
+  @@index([connectionStatusId])
+}
+
+/// Access: Power Plant Location
+model Location {
+  id                   String               @id @default(uuid())
+  legacyId             Int?                 @unique
+  substationByLocation Substation[]
+  plantByLocations     PlantLocationsLink[]
+  mainIsland           String?
+  region               String?
+  province             String?
+  municipality         String?
+  combined             String?
+}
+
+/// Access: Power Plant Type
+model PlantType {
+  id                  String  @id @default(uuid())
+  legacyId            Int?    @unique
+  plantByType         Plant[]
+  plantType           String?
+  plantClassification String?
+}
+
+/// Access: SIS Third Party Provider
+model Provider {
+  id              String  @id @default(uuid())
+  legacyId        Int?    @unique
+  studyByProvider Study[]
+  qspName         String?
+}
+
+/// Access: SISD Personnel
+model Personnel {
+  id              String   @id @default(uuid())
+  legacyId        Int?     @unique
+  memoByEngineer  Memo[]
+  otcaByEngineer  Otca[]
+  studyByEngineer Study[]
+  name            String?
+  designation     String?
+  group           String[] @default([])
+  user            User?
+}
+
+/// Access: Status of Power Plant Connection (EDD)
+model ConnectionStatus {
+  id                      String  @id @default(uuid())
+  legacyId                Int?    @unique
+  plantByConnectionStatus Plant[]
+  classification          String?
+}
+
+/// Access: TDP Mother Project List
+model TdpProject {
+  id                    String         @id @default(uuid())
+  legacyId              Int?           @unique
+  gridArea              String?
+  name                  String?
+  ercStatus             String?
+  etc                   DateTime?      @db.Timestamp(3)
+  tdpComponentByProject TdpComponent[]
+}
+
+/// Access: TDP Project Component
+model TdpComponent {
+  id                               String                  @id @default(uuid())
+  legacyId                         Int?                    @unique
+  connectionRequirementByComponent ConnectionRequirement[]
+  name                             String?
+  projectId                        String?
+  project                          TdpProject?             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  etc                              DateTime?               @db.Timestamp(3)
+  preconActivities                 Int?
+  constructionCompletion           Int?
+  remarks                          String?
+
+  @@index([projectId])
+}
+
+model MemoPlantsLink {
+  ownerId  String
+  targetId String
+  owner    Memo   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  target   Plant  @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, targetId])
+  @@index([targetId])
+}
+
+model MemoTypesLink {
+  ownerId  String
+  targetId String
+  owner    Memo     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  target   MemoType @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, targetId])
+  @@index([targetId])
+}
+
+model OtcaPlantsLink {
+  ownerId  String
+  targetId String
+  owner    Otca   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  target   Plant  @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, targetId])
+  @@index([targetId])
+}
+
+model StudyPlantsLink {
+  ownerId  String
+  targetId String
+  owner    Study  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  target   Plant  @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, targetId])
+  @@index([targetId])
+}
+
+model PlantLocationsLink {
+  ownerId  String
+  targetId String
+  owner    Plant    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  target   Location @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, targetId])
+  @@index([targetId])
+}
+
+enum Role {
+  MANAGER
+  SENIOR_HEAD
+  ENGINEER
+}
+
+enum LetterStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  APPROVED
+}
+
+model User {
+  activityEvents      ActivityEvent[]
+  supportingDocuments SupportingDocument[]
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  name                String
+  passwordHash        String
+  role                Role
+  disabled            Boolean              @default(false)
+  lockedUntil         DateTime?
+  personnelId         String?              @unique
+  personnel           Personnel?           @relation(fields: [personnelId], references: [id])
+  sessions            Session[]
+  resets              PasswordReset[]
+  engineerAssignments Assignment[]
+  teamHistory         TeamMembership[]     @relation("Engineer")
+  supervised          TeamMembership[]     @relation("Head")
+  letters             MemoLetter[]
+  reviews             LetterReview[]
+  audits              Audit[]
+}
+
+model Session {
+  digest    String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  digest     String    @id
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  consumedAt DateTime?
+
+  @@index([userId])
+}
+
+model TeamMembership {
+  id         String    @id @default(uuid())
+  headId     String
+  engineerId String
+  head       User      @relation("Head", fields: [headId], references: [id])
+  engineer   User      @relation("Engineer", fields: [engineerId], references: [id])
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+
+  @@index([headId, endedAt])
+  @@index([engineerId, endedAt])
+}
+
+model Assignment {
+  id         String    @id @default(uuid())
+  plantId    String
+  engineerId String
+  plant      Plant     @relation(fields: [plantId], references: [id])
+  engineer   User      @relation(fields: [engineerId], references: [id])
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+
+  @@index([plantId, endedAt])
+  @@index([engineerId, endedAt])
+}
+
+model Audit {
+  id        String   @id @default(uuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  event     String
+  targetId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model MemoLetter {
+  id        String         @id @default(uuid())
+  authorId  String
+  author    User           @relation(fields: [authorId], references: [id])
+  title     String
+  body      String
+  status    LetterStatus   @default(DRAFT)
+  version   Int            @default(0)
+  updatedAt DateTime       @updatedAt
+  reviews   LetterReview[]
+  memo      Memo?
+
+  @@index([authorId])
+}
+
+model LetterReview {
+  id            String       @id @default(uuid())
+  letterId      String
+  reviewerId    String
+  letter        MemoLetter   @relation(fields: [letterId], references: [id])
+  reviewer      User         @relation(fields: [reviewerId], references: [id])
+  decision      LetterStatus
+  comment       String?
+  letterVersion Int
+  letterTitle   String
+  letterBody    String
+  createdAt     DateTime     @default(now())
+
+  @@unique([letterId, letterVersion])
+}
+
+model ActivityEvent {
+  id         String   @id @default(uuid())
+  actorId    String
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  otcaId     String?
+  otca       Otca?    @relation(fields: [otcaId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  studyId    String?
+  study      Study?   @relation(fields: [studyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  memoId     String?
+  memo       Memo?    @relation(fields: [memoId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kind       String
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([otcaId, occurredAt])
+  @@index([studyId, occurredAt])
+  @@index([memoId, occurredAt])
+}
+
+model SupportingDocument {
+  id         String   @id @default(uuid())
+  uploaderId String
+  uploader   User     @relation(fields: [uploaderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  otcaId     String?
+  otca       Otca?    @relation(fields: [otcaId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  studyId    String?
+  study      Study?   @relation(fields: [studyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  memoId     String?
+  memo       Memo?    @relation(fields: [memoId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  name       String
+  content    Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([otcaId])
+  @@index([studyId])
+  @@index([memoId])
+}

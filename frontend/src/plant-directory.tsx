@@ -1,0 +1,1182 @@
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import { Dialog, DropdownMenu, Tabs } from "radix-ui";
+import {
+  ArrowUpRight,
+  Building2,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  FileSpreadsheet,
+  FolderOpen,
+  MapPinned,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
+import { api, ApiError, type User } from "./lib/api";
+import { headers, parsePlantRows } from "./lib/plant-import";
+import { monthLabel } from "./lib/readiness";
+import { Button } from "./components/ui/button";
+import type { MapPlant } from "./plant-map";
+import { EditPlant } from "./engineer-workload";
+import {
+  PlantEntryFields,
+  readPlantEntry,
+  usePlantEntryOptions,
+  type ManualPlantInput,
+} from "./components/plant-entry-fields";
+import "./plant-directory.css";
+
+const PlantMap = lazy(() => import("./plant-map"));
+const regions = ["Luzon", "Visayas", "Mindanao"] as const;
+const filterFields = [
+  { key: "region", label: "Region" },
+  { key: "doeStatus", label: "DOE Status" },
+  { key: "geaId", label: "GEA Status" },
+  { key: "plantTypeId", label: "Plant Type" },
+  { key: "substationId", label: "Substation" },
+] as const;
+type FilterKey = (typeof filterFields)[number]["key"];
+type FilterOption = { value: string; label: string };
+type FilterOptions = Record<Exclude<FilterKey, "region">, FilterOption[]>;
+const regionOptions = [
+  ...regions.map((name) => ({ value: name, label: name })),
+  { value: "unclassified", label: "Unclassified" },
+];
+type RegionSummary = {
+  sisApprovedPlants: number;
+  totalRatedCapacityMwac: number | null;
+  plantsWithRatedCapacity: number;
+  totalPlants: number;
+};
+
+type Plant = {
+  id: string;
+  name: string | null;
+  company: string | null;
+  plantStatus: string | null;
+  doeTargetCod: string | null;
+  legacyId: number | null;
+  completionPercent: string | number | null;
+  latestCod: string | null;
+  effectiveCod?: string | null;
+  includedInDoeTaskForce200Projects: string | null;
+  gea: { geaStatus: string | null } | null;
+  doeStatus: string | null;
+  planningRiskStatus: string | null;
+  connectionStatus: { classification: string | null } | null;
+  connectionSubstation?: { substationName: string | null } | null;
+  assignments?: { engineer: { id: string } }[];
+  groupImplementor: string | null;
+  ratedMwacCapacityAsPerDoeFile: number | null;
+  type: { plantType: string | null } | null;
+  locations: {
+    target: { province: string | null; municipality: string | null };
+  }[];
+};
+type Otca = {
+  id: string;
+  legacyId: number | null;
+  number: number | null;
+  status: string | null;
+  cotaStatus: string | null;
+  cotaStartDate: string | null;
+  cotaStopDate: string | null;
+  cotaResumeDate: string | null;
+  cotaSubmissionDateForReview: string | null;
+  cotaDashUploadingDate: string | null;
+  cotaReleasedDateToRra: string | null;
+  applicationDate: string | null;
+};
+type Study = {
+  id: string;
+  legacyId: number | null;
+  sisCode: string | null;
+  sisReportType: string | null;
+  status: string | null;
+  fsStatus: string | null;
+};
+type Memo = {
+  id: string;
+  title: string | null;
+  status: string | null;
+  dateAssigned: string | null;
+};
+type Connection = {
+  id: string;
+  studyId: string | null;
+  detailsOfGridConnectionRequirements: string | null;
+  component: {
+    name: string | null;
+    etc: string | null;
+    project: {
+      id: string;
+      name: string | null;
+      ercStatus: string | null;
+      etc: string | null;
+    } | null;
+  } | null;
+};
+
+const limit = 20;
+const activityLink = (tab: string, record: string) =>
+  "/activities?" + new URLSearchParams({ tab, record });
+const dateFormat = new Intl.DateTimeFormat("en-PH", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const formatDate = (date: string | null) =>
+  date && Number.isFinite(Date.parse(date))
+    ? dateFormat.format(new Date(date))
+    : "—";
+const locations = (plant: Plant) =>
+  [
+    ...new Set(
+      plant.locations
+        .map(({ target }) =>
+          [target.municipality, target.province].filter(Boolean).join(", "),
+        )
+        .filter(Boolean),
+    ),
+  ].join(" · ");
+const capacity = (value: number | null) =>
+  value == null
+    ? "—"
+    : new Intl.NumberFormat("en-PH", { maximumFractionDigits: 10 }).format(
+        value,
+      ) + " MWac";
+const validId = (id: string | null): id is string =>
+  Boolean(id && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id));
+
+function Panel({
+  title,
+  description,
+  close,
+  children,
+  wide = false,
+  entryForm = false,
+}: {
+  title: string;
+  description: string;
+  close: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  entryForm?: boolean;
+}) {
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content
+          className={
+            wide
+              ? "details plant-details"
+              : entryForm
+                ? "plant-modal plant-entry-modal"
+                : "plant-modal"
+          }
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            document.querySelector<HTMLElement>("[data-plant-focus]")?.focus();
+          }}
+        >
+          <Dialog.Close asChild>
+            <Button className="close" aria-label="Close">
+              <X size={19} />
+            </Button>
+          </Dialog.Close>
+          <Dialog.Title>{title}</Dialog.Title>
+          <Dialog.Description>{description}</Dialog.Description>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+function Status({ value }: { value: string | null }) {
+  return value ? (
+    <span className="plant-status">{value}</span>
+  ) : (
+    <span className="plant-muted">—</span>
+  );
+}
+function Pagination({
+  page,
+  next,
+  change,
+}: {
+  page: number;
+  next: boolean;
+  change: (page: number) => void;
+}) {
+  return (
+    <div className="plant-pagination">
+      <span>Page {page}</span>
+      <div>
+        <Button disabled={page <= 1} onClick={() => change(page - 1)}>
+          Previous
+        </Button>
+        <Button disabled={!next} onClick={() => change(page + 1)}>
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}
+function LinkedRecords<T extends { id: string }>({
+  user,
+  plant,
+  type,
+  empty,
+  render,
+}: {
+  user: User;
+  plant: string;
+  type: string;
+  empty: string;
+  render: (row: T) => ReactNode;
+}) {
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: ["plant-links", user.id, plant, type, page],
+    queryFn: ({ signal }) =>
+      api<T[]>(`/plants/${plant}/${type}?page=${page}&limit=${limit}`, {
+        signal,
+      }),
+  });
+  if (query.isPending)
+    return (
+      <p className="plant-message" role="status">
+        Loading linked records…
+      </p>
+    );
+  if (query.isError)
+    return (
+      <p className="plant-message" role="alert">
+        Linked records couldn’t be loaded.{" "}
+        <Button onClick={() => void query.refetch()}>Try again</Button>
+      </p>
+    );
+  return (
+    <>
+      {query.data.length ? (
+        <ul className="plant-references">
+          {query.data.map((row) => (
+            <li key={row.id}>{render(row)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="plant-message">{empty}</p>
+      )}
+      {(page > 1 || query.data.length === limit) && (
+        <Pagination
+          page={page}
+          next={query.data.length === limit}
+          change={setPage}
+        />
+      )}
+    </>
+  );
+}
+function PlantDetails({
+  id,
+  user,
+  close,
+  edit,
+}: {
+  id: string;
+  user: User;
+  close: () => void;
+  edit: () => void;
+}) {
+  const plant = useQuery({
+    queryKey: ["directory-plant", user.id, id],
+    queryFn: ({ signal }) => api<Plant>("/plants/" + id, { signal }),
+  });
+  const record = plant.data;
+  return (
+    <Panel
+      title={record?.name || "Plant details"}
+      description={
+        record?.company || "Plant profile and linked project records"
+      }
+      close={close}
+      wide
+    >
+      {plant.isPending && (
+        <p className="plant-message" role="status">
+          Loading plant details…
+        </p>
+      )}
+      {plant.isError && (
+        <p className="plant-message" role="alert">
+          This plant couldn’t be loaded.{" "}
+          <Button onClick={() => void plant.refetch()}>Try again</Button>
+        </p>
+      )}
+      {record && (
+        <>
+          {(user.role === "MANAGER" ||
+            (user.role === "ENGINEER" &&
+              record.assignments?.some(
+                ({ engineer }) => engineer.id === user.id,
+              ))) && (
+            <div className="directory-actions">
+              <Button onClick={edit}>Edit plant</Button>
+            </div>
+          )}
+          <dl className="plant-facts">
+            <div>
+              <dt>Plant type</dt>
+              <dd>{record.type?.plantType || "—"}</dd>
+            </div>
+            <div>
+              <dt>Rated capacity</dt>
+              <dd>{capacity(record.ratedMwacCapacityAsPerDoeFile)}</dd>
+            </div>
+            <div>
+              <dt>Location</dt>
+              <dd>{locations(record) || "—"}</dd>
+            </div>
+            <div>
+              <dt>DOE target COD</dt>
+              <dd>{monthLabel(record.doeTargetCod)}</dd>
+            </div>
+            {record.connectionSubstation?.substationName && (
+              <div>
+                <dt>Connection substation</dt>
+                <dd>{record.connectionSubstation.substationName}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Plant status</dt>
+              <dd>
+                <Status value={record.plantStatus} />
+              </dd>
+            </div>
+          </dl>
+          <details className="plant-source">
+            <summary>DOE and legacy record fields</summary>
+            <dl className="plant-facts">
+              <div>
+                <dt>Access ID</dt>
+                <dd>{record.legacyId ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Plant completion</dt>
+                <dd>
+                  {record.completionPercent == null
+                    ? "—"
+                    : record.completionPercent + "%"}
+                </dd>
+              </div>
+              <div>
+                <dt>Latest COD</dt>
+                <dd>{monthLabel(record.effectiveCod ?? record.latestCod)}</dd>
+              </div>
+              <div>
+                <dt>DOE Task Force 200</dt>
+                <dd>{record.includedInDoeTaskForce200Projects || "—"}</dd>
+              </div>
+              <div>
+                <dt>GEA status</dt>
+                <dd>{record.gea?.geaStatus || "—"}</dd>
+              </div>
+              <div>
+                <dt>DOE status</dt>
+                <dd>{record.doeStatus || "—"}</dd>
+              </div>
+              <div>
+                <dt>Planning risk status</dt>
+                <dd>{record.planningRiskStatus || "—"}</dd>
+              </div>
+              <div>
+                <dt>Plant connection status (EDD)</dt>
+                <dd>{record.connectionStatus?.classification || "—"}</dd>
+              </div>
+              <div>
+                <dt>Group implementor</dt>
+                <dd>{record.groupImplementor || "—"}</dd>
+              </div>
+            </dl>
+          </details>
+          <h3>Linked records</h3>
+          <Tabs.Root defaultValue="otca" className="plant-tabs">
+            <Tabs.List aria-label="Linked record type">
+              <Tabs.Trigger value="otca">OTCA</Tabs.Trigger>
+              <Tabs.Trigger value="sis-fs">SIS/FS</Tabs.Trigger>
+              <Tabs.Trigger value="memo">Memos</Tabs.Trigger>
+              <Tabs.Trigger value="tdp">TDP projects</Tabs.Trigger>
+            </Tabs.List>
+            <Tabs.Content value="otca">
+              <LinkedRecords<Otca>
+                user={user}
+                plant={id}
+                type="otca"
+                empty="No OTCA applications are available for this plant."
+                render={(row) => (
+                  <>
+                    <Link
+                      className="work-record"
+                      to={activityLink("pass", row.id)}
+                    >
+                      {row.number != null
+                        ? "OTCA " + row.number
+                        : row.legacyId != null
+                          ? "OTCA record #" + row.legacyId
+                          : "OTCA application"}
+                    </Link>
+                    <Status value={row.cotaStatus || row.status} />
+                    <p>Application date {formatDate(row.applicationDate)}</p>
+                    {[
+                      row.cotaStatus,
+                      row.cotaStartDate,
+                      row.cotaStopDate,
+                      row.cotaResumeDate,
+                      row.cotaSubmissionDateForReview,
+                      row.cotaDashUploadingDate,
+                      row.cotaReleasedDateToRra,
+                    ].some((value) => value != null) && (
+                      <p>
+                        <Link
+                          className="work-record"
+                          to={activityLink("cota", row.id)}
+                        >
+                          Open COTA stage
+                        </Link>
+                      </p>
+                    )}
+                  </>
+                )}
+              />
+            </Tabs.Content>
+            <Tabs.Content value="sis-fs">
+              <LinkedRecords<Study>
+                user={user}
+                plant={id}
+                type="sis-fs"
+                empty="No SIS/FS applications are available for this plant."
+                render={(row) => (
+                  <>
+                    <Link
+                      className="work-record"
+                      to={activityLink("sis-fs", row.id)}
+                    >
+                      {row.sisCode ||
+                        (row.legacyId == null
+                          ? "SIS/FS application"
+                          : "SIS/FS record #" + row.legacyId)}
+                    </Link>
+                    <Status value={row.status} />
+                    {row.sisReportType && <p>{row.sisReportType}</p>}
+                    {row.fsStatus && <p>FS status {row.fsStatus}</p>}
+                  </>
+                )}
+              />
+            </Tabs.Content>
+            <Tabs.Content value="memo">
+              <LinkedRecords<Memo>
+                user={user}
+                plant={id}
+                type="memos"
+                empty="No memos are available for this plant."
+                render={(row) => (
+                  <>
+                    <Link
+                      className="work-record"
+                      to={activityLink("memos", row.id)}
+                    >
+                      {row.title || "Untitled memo"}
+                    </Link>
+                    <Status value={row.status} />
+                    <p>Assigned {formatDate(row.dateAssigned)}</p>
+                  </>
+                )}
+              />
+            </Tabs.Content>
+            <Tabs.Content value="tdp">
+              <LinkedRecords<Connection>
+                user={user}
+                plant={id}
+                type="connections"
+                empty="No transmission connection requirements are linked to this plant."
+                render={(row) => {
+                  const project = row.component?.project;
+                  const title =
+                    project?.name ||
+                    row.component?.name ||
+                    "Connection requirement";
+                  const destination = project
+                    ? "/tdp-projects?" +
+                      new URLSearchParams({ record: project.id })
+                    : row.studyId
+                      ? activityLink("sis-fs", row.studyId)
+                      : null;
+                  return (
+                    <>
+                      {destination ? (
+                        <Link className="work-record" to={destination}>
+                          {title}
+                        </Link>
+                      ) : (
+                        <strong>{title}</strong>
+                      )}
+                      <Status
+                        value={row.component?.project?.ercStatus ?? null}
+                      />
+                      {row.component?.project && row.component.name && (
+                        <p>{row.component.name}</p>
+                      )}
+                      {row.component && (
+                        <p>Component ETC {formatDate(row.component.etc)}</p>
+                      )}
+                      {row.detailsOfGridConnectionRequirements && (
+                        <p>{row.detailsOfGridConnectionRequirements}</p>
+                      )}
+                    </>
+                  );
+                }}
+              />
+            </Tabs.Content>
+          </Tabs.Root>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function PlantEntry({
+  mode,
+  user,
+  close,
+  complete,
+}: {
+  mode: "manual" | "import";
+  user: User;
+  close: () => void;
+  complete: (count: number) => void;
+}) {
+  const [preview, setPreview] = useState<ReturnType<
+    typeof parsePlantRows
+  > | null>(null);
+  const [readError, setReadError] = useState("");
+  const [reading, setReading] = useState(false);
+  const cache = useQueryClient();
+  const options = usePlantEntryOptions(user.id, mode === "manual");
+  const mutation = useMutation({
+    mutationFn: async (rows: ManualPlantInput[]) => {
+      if (mode === "import")
+        return (
+          await api<{ created: number }>("/plants/import", {
+            method: "POST",
+            body: { rows },
+          })
+        ).created;
+      await api("/plants", { method: "POST", body: rows[0] });
+      return 1;
+    },
+    onSuccess: (count) => {
+      void cache.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey[1] === user.id &&
+          [
+            "plant-directory",
+            "plant-map",
+            "plant-region-summary",
+            "summary",
+            "timeline",
+            "workload-projects",
+            "engineer-roster",
+          ].includes(String(query.queryKey[0])),
+      });
+      complete(count);
+    },
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (mode === "import") {
+      if (preview?.rows.length && !preview.errors.length && !reading)
+        mutation.mutate(preview.rows);
+      return;
+    }
+    if (!options.isSuccess) return;
+    const plant = readPlantEntry(new FormData(event.currentTarget));
+    if (!plant.name) return setReadError("Enter a plant name.");
+    setReadError("");
+    mutation.mutate([plant]);
+  }
+  async function readWorkbook(file?: File) {
+    mutation.reset();
+    setPreview(null);
+    setReadError("");
+    if (!file) return;
+    if (!/\.xlsx$/i.test(file.name) || file.size > 2_000_000)
+      return setReadError("Choose an .xlsx file up to 2 MB.");
+    setReading(true);
+    try {
+      const { readSheet } = await import("read-excel-file/browser");
+      const rows = await readSheet(file, 1).catch(() => {
+        throw new Error(
+          "This workbook couldn’t be read. Save it as an .xlsx file and try again.",
+        );
+      });
+      setPreview(parsePlantRows(rows));
+    } catch (error) {
+      setReadError(
+        error instanceof Error
+          ? error.message
+          : "The workbook couldn’t be read.",
+      );
+    } finally {
+      setReading(false);
+    }
+  }
+  const error =
+    mutation.error instanceof ApiError && mutation.error.status === 409
+      ? "This import contains a duplicate, or a matching plant and developer already exists in the directory."
+      : mutation.error instanceof ApiError && mutation.error.status === 403
+        ? "Your account does not have permission to create these plants."
+        : mutation.isError
+          ? "Plant records couldn’t be saved. Check the fields and try again."
+          : "";
+  return (
+    <Panel
+      entryForm={mode === "manual"}
+      title={mode === "manual" ? "Add power plant" : "Import power plants"}
+      description={
+        mode === "manual"
+          ? user.role === "ENGINEER"
+            ? "The plant will be assigned to you."
+            : "Enter the plant’s project information and DOE classification."
+          : "Review the first worksheet before creating plant records."
+      }
+      close={() => {
+        if (!mutation.isPending) close();
+      }}
+    >
+      <form onSubmit={submit} className="plant-form">
+        {mode === "manual" ? (
+          <PlantEntryFields query={options} />
+        ) : (
+          <>
+            <div className="import-guide">
+              <strong>Worksheet columns</strong>
+              <p>Use Plant Name in row 1. The other columns are optional.</p>
+              <code>
+                {headers
+                  .map((header) =>
+                    header
+                      .replace(/\b\w/g, (letter) => letter.toUpperCase())
+                      .replace("Mwac", "MWac")
+                      .replace("Doe", "DOE")
+                      .replace("Cod", "COD"),
+                  )
+                  .join(" · ")}
+              </code>
+            </div>
+            <label className="import-file">
+              <FileSpreadsheet size={21} /> Excel workbook{" "}
+              <input
+                type="file"
+                accept=".xlsx"
+                disabled={reading || mutation.isPending}
+                onChange={(event) => void readWorkbook(event.target.files?.[0])}
+              />
+              <span>Up to 100 plants and 2 MB</span>
+            </label>
+            {reading && <p role="status">Reading worksheet…</p>}
+            {preview && (
+              <div className="import-preview">
+                {preview.errors.length ? (
+                  <>
+                    <strong role="alert">
+                      Fix {preview.errors.length}{" "}
+                      {preview.errors.length === 1 ? "row" : "rows"} before
+                      importing.
+                    </strong>
+                    <ul>
+                      {preview.errors.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <strong>
+                      {preview.rows.length}{" "}
+                      {preview.rows.length === 1 ? "plant" : "plants"} ready to
+                      import
+                    </strong>
+                    <ul>
+                      {preview.rows.slice(0, 5).map((row) => (
+                        <li key={JSON.stringify([row.name, row.company])}>
+                          {row.name}
+                          {row.company ? " · " + row.company : ""}
+                        </li>
+                      ))}
+                      {preview.rows.length > 5 && (
+                        <li>And {preview.rows.length - 5} more</li>
+                      )}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {(readError || error) && (
+          <p className="error" role="alert">
+            {readError || error}
+          </p>
+        )}
+        <div className="plant-form-actions">
+          <Button disabled={mutation.isPending} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            className="primary"
+            type="submit"
+            disabled={
+              mutation.isPending ||
+              (mode === "manual" && !options.isSuccess) ||
+              (mode === "import" &&
+                (!preview?.rows.length || !!preview.errors.length || reading))
+            }
+          >
+            {mutation.isPending
+              ? "Saving…"
+              : mode === "manual"
+                ? "Add plant"
+                : "Import plants"}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+export function PowerPlants() {
+  const user = useOutletContext<User>();
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("plant");
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<Partial<Record<FilterKey, string[]>>>(
+    {},
+  );
+  const [showMap, setShowMap] = useState(false);
+  const queryText = useDeferredValue(search.trim());
+  const [pagination, setPagination] = useState({ term: "", page: 1 });
+  const page = pagination.term === queryText ? pagination.page : 1;
+  const [entry, setEntry] = useState<"manual" | "import" | null>(null);
+  const [editingPlant, setEditingPlant] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const filterOptions = useQuery({
+    queryKey: ["plant-filter-options", user.id],
+    queryFn: ({ signal }) =>
+      api<FilterOptions>("/plants/filter-options", { signal }),
+  });
+  const filterParams = new URLSearchParams();
+  if (queryText) filterParams.set("search", queryText);
+  let selectedCount = 0;
+  for (const { key } of filterFields) {
+    for (const value of filters[key] ?? []) {
+      filterParams.append(key, value);
+      selectedCount++;
+    }
+  }
+  const filterQuery = filterParams.toString();
+  function toggleFilter(key: FilterKey, value: string, checked: boolean) {
+    setFilters((previous) => {
+      const values = previous[key] ?? [];
+      return {
+        ...previous,
+        [key]: checked
+          ? [...new Set([...values, value])].sort()
+          : values.filter((item) => item !== value),
+      };
+    });
+    setPagination({ term: queryText, page: 1 });
+  }
+  function clearFilters() {
+    setFilters({});
+    setPagination({ term: queryText, page: 1 });
+  }
+  const regionalSummary = useQuery({
+    queryKey: ["plant-region-summary", user.id, filterQuery],
+    queryFn: ({ signal }) =>
+      api<RegionSummary>("/plants/region-summary?" + filterQuery, { signal }),
+  });
+  const list = useQuery({
+    queryKey: ["plant-directory", user.id, filterQuery, page],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams(filterQuery);
+      params.set("page", String(page));
+      params.set("limit", String(limit));
+      return api<Plant[]>("/plants?" + params, { signal });
+    },
+  });
+  const mapPlants = useQuery({
+    queryKey: ["plant-map", user.id, filterQuery],
+    enabled: showMap,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams(filterQuery);
+      params.set("limit", "100");
+      const plants: MapPlant[] = [];
+      for (let page = 1; ; page++) {
+        params.set("page", String(page));
+        const batch = await api<MapPlant[]>("/plants/map?" + params, {
+          signal,
+        });
+        plants.push(...batch);
+        if (batch.length < 100) return plants;
+      }
+    },
+  });
+  const canCreate = user.role === "MANAGER" || user.role === "ENGINEER";
+  const remember = (element: HTMLElement) => {
+    document
+      .querySelector("[data-plant-focus]")
+      ?.removeAttribute("data-plant-focus");
+    element.setAttribute("data-plant-focus", "");
+  };
+  return (
+    <section className="plant-directory">
+      <header className="directory-heading">
+        <div>
+          <p className="eyebrow">Project Performance / Power Plants</p>
+          <h1>Power Plants</h1>
+        </div>
+        {canCreate && (
+          <div className="directory-actions">
+            <Button
+              onClick={(event) => {
+                remember(event.currentTarget);
+                setEntry("import");
+              }}
+            >
+              <FileSpreadsheet size={17} /> Import Excel
+            </Button>
+            <Button
+              className="primary"
+              onClick={(event) => {
+                remember(event.currentTarget);
+                setEntry("manual");
+              }}
+            >
+              <Plus size={17} /> Add plant
+            </Button>
+          </div>
+        )}
+      </header>
+      <section
+        className="plant-dashboard"
+        aria-label="Power plant metrics"
+        aria-busy={regionalSummary.isPending}
+      >
+        <div className="plant-metric">
+          <span>SIS-approved or completed plants</span>
+          <strong>{regionalSummary.data?.sisApprovedPlants ?? "—"}</strong>
+          <small>Includes linked SIS records and workbook completions</small>
+        </div>
+        <div className="plant-metric">
+          <span>Total rated capacity</span>
+          <strong>
+            {regionalSummary.data?.totalRatedCapacityMwac == null
+              ? "—"
+              : capacity(regionalSummary.data.totalRatedCapacityMwac)}
+          </strong>
+          <small>
+            {regionalSummary.data
+              ? regionalSummary.data.plantsWithRatedCapacity +
+                " of " +
+                regionalSummary.data.totalPlants +
+                " plants with DOE-rated capacity"
+              : "DOE-rated capacity"}
+          </small>
+        </div>
+      </section>
+      {regionalSummary.isError && (
+        <p className="notice" role="alert">
+          Couldn’t load plant metrics.{" "}
+          <Button onClick={() => void regionalSummary.refetch()}>
+            Try again
+          </Button>
+        </p>
+      )}
+      {notice && (
+        <p className="directory-notice" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="directory-card">
+        <div className="directory-toolbar">
+          <h2>Plant directory</h2>
+          <label className="directory-search">
+            <Search size={17} />
+            <input
+              type="search"
+              aria-label="Search plants"
+              placeholder="Search plant or developer"
+              value={search}
+              maxLength={100}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <Button
+            aria-pressed={showMap}
+            onClick={() => setShowMap((visible) => !visible)}
+          >
+            <MapPinned size={17} aria-hidden="true" /> Map
+          </Button>
+        </div>
+        <div
+          className="directory-filters"
+          role="group"
+          aria-label="Plant filters"
+        >
+          {filterFields.map(({ key, label }) => {
+            const options =
+              key === "region"
+                ? regionOptions
+                : (filterOptions.data?.[key] ?? []);
+            const values = filters[key] ?? [];
+            return (
+              <DropdownMenu.Root key={key}>
+                <DropdownMenu.Trigger asChild>
+                  <Button disabled={key !== "region" && !filterOptions.data}>
+                    {label}
+                    {values.length > 0 && ` (${values.length})`}
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    className="directory-filter-menu"
+                    align="start"
+                    sideOffset={6}
+                  >
+                    {options.length === 0 && (
+                      <DropdownMenu.Item disabled>
+                        No options available
+                      </DropdownMenu.Item>
+                    )}
+                    {options.map(({ value, label }) => (
+                      <DropdownMenu.CheckboxItem
+                        key={value}
+                        className="directory-filter-option"
+                        checked={values.includes(value)}
+                        onSelect={(event) => event.preventDefault()}
+                        onCheckedChange={(checked) =>
+                          toggleFilter(key, value, checked)
+                        }
+                      >
+                        <span className="directory-filter-check">
+                          <DropdownMenu.ItemIndicator>
+                            <Check size={14} aria-hidden="true" />
+                          </DropdownMenu.ItemIndicator>
+                        </span>
+                        {label}
+                      </DropdownMenu.CheckboxItem>
+                    ))}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            );
+          })}
+          {selectedCount > 0 && (
+            <Button onClick={clearFilters}>Clear filters</Button>
+          )}
+          {filterOptions.isError && (
+            <Button onClick={() => void filterOptions.refetch()}>
+              Retry loading filters
+            </Button>
+          )}
+        </div>
+        {showMap &&
+          (mapPlants.isPending ? (
+            <p className="plant-empty" role="status">
+              Loading plant locations…
+            </p>
+          ) : mapPlants.isError ? (
+            <div className="plant-empty" role="alert">
+              Couldn’t load plant locations.
+              <Button onClick={() => void mapPlants.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <Suspense
+              fallback={
+                <p className="plant-empty" role="status">
+                  Loading map…
+                </p>
+              }
+            >
+              <PlantMap
+                plants={mapPlants.data}
+                openPlant={(id, trigger) => {
+                  remember(trigger);
+                  setParams({ plant: id });
+                }}
+              />
+            </Suspense>
+          ))}
+        {list.isPending ? (
+          <div
+            className="directory-skeleton"
+            role="status"
+            aria-label="Loading plants"
+          >
+            {[1, 2, 3].map((row) => (
+              <span key={row} className="skeleton" />
+            ))}
+          </div>
+        ) : list.isError ? (
+          <div className="plant-empty" role="alert">
+            <FolderOpen size={26} />
+            <strong>Couldn’t load the directory</strong>
+            <Button onClick={() => void list.refetch()}>Try again</Button>
+          </div>
+        ) : list.data.length ? (
+          <div className="directory-overflow">
+            <table className="directory-table">
+              <thead>
+                <tr>
+                  <th scope="col">Power plant</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Capacity</th>
+                  <th scope="col">DOE target COD</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.data.map((plant) => (
+                  <tr key={plant.id}>
+                    <th scope="row">
+                      <Link
+                        className="directory-plant"
+                        to={"?plant=" + plant.id}
+                        preventScrollReset
+                        onClick={(event) => remember(event.currentTarget)}
+                      >
+                        <span className="plant-icon">
+                          <Building2 size={18} />
+                        </span>
+                        <span>
+                          <strong>{plant.name || "Unnamed plant"}</strong>
+                          <small>
+                            {[
+                              plant.legacyId == null
+                                ? null
+                                : "#" + plant.legacyId,
+                              plant.company,
+                              plant.type?.plantType,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Plant profile"}
+                          </small>
+                        </span>
+                        <ArrowUpRight
+                          size={15}
+                          className="plant-arrow"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    </th>
+                    <td>{locations(plant) || "—"}</td>
+                    <td>{capacity(plant.ratedMwacCapacityAsPerDoeFile)}</td>
+                    <td>
+                      <span className="plant-date">
+                        {plant.doeTargetCod && (
+                          <CalendarDays size={14} aria-hidden="true" />
+                        )}
+                        {monthLabel(plant.doeTargetCod)}
+                      </span>
+                    </td>
+                    <td>
+                      <Status value={plant.plantStatus} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="plant-empty">
+            <Building2 size={27} />
+            <strong>
+              {queryText || selectedCount
+                ? "No matching plants"
+                : page > 1
+                  ? "No more plants"
+                  : "No plants in the directory"}
+            </strong>
+            {queryText && (
+              <Button onClick={() => setSearch("")}>Clear search</Button>
+            )}
+          </div>
+        )}
+        {(page > 1 || list.data?.length === limit) && (
+          <Pagination
+            page={page}
+            next={list.data?.length === limit}
+            change={(next) => setPagination({ term: queryText, page: next })}
+          />
+        )}
+      </div>
+      {validId(selected) && !editingPlant && (
+        <PlantDetails
+          key={selected}
+          id={selected}
+          user={user}
+          close={() => setParams({}, { replace: true })}
+          edit={() => setEditingPlant(selected)}
+        />
+      )}
+      {editingPlant && (
+        <EditPlant
+          key={editingPlant}
+          id={editingPlant}
+          user={user}
+          close={() => setEditingPlant(null)}
+          saved={() => {
+            setEditingPlant(null);
+            setNotice("Plant updated.");
+          }}
+        />
+      )}
+      {entry && (
+        <PlantEntry
+          mode={entry}
+          user={user}
+          close={() => setEntry(null)}
+          complete={(count) => {
+            setEntry(null);
+            setSearch("");
+            setFilters({});
+            setPagination({ term: "", page: 1 });
+            setNotice(
+              count === 1 ? "1 plant added." : count + " plants added.",
+            );
+          }}
+        />
+      )}
+    </section>
+  );
+}

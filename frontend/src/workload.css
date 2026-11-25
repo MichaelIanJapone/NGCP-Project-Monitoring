@@ -1,0 +1,200 @@
+.workload-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+}
+.workload-section-heading h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.workload-attention {
+  margin-bottom: 1rem;
+}
+.workload-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 0.6rem;
+  padding: 0 1.1rem 0.8rem;
+}
+.workload-counts button {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-size: 0.85rem;
+  text-align: left;
+}
+.workload-counts button[aria-pressed="true"],
+.workload-counts button:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+.workload-counts strong {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.workload-attention-heading {
+  border-top: 1px solid var(--line);
+}
+.workload-attention-heading h3 {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+.workload-attention table small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted);
+}
+.workload-attention table small.red {
+  font-weight: 700;
+}
+.personnel-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+.plant-form .personnel-sections label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.plant-form .personnel-sections input {
+  width: auto;
+}
+.workload-section-heading small,
+.project-card small,
+.project-activities p {
+  color: var(--muted);
+  font-size: 0.79rem;
+}
+.workload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.project-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--workspace-radius);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.project-card header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+}
+.project-card h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.project-card h3 a:hover {
+  text-decoration: underline;
+}
+.project-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--blue);
+  background: var(--surface-secondary);
+}
+.project-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  background: var(--surface-secondary);
+  margin: 0 0.9rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 8px;
+}
+.project-facts dt {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.project-facts dd {
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.project-activities {
+  padding: 0.9rem 1.1rem;
+  flex: 1;
+}
+.project-activities h4 {
+  font-size: 0.83rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+.project-activities li {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0;
+  font-size: 0.82rem;
+}
+.project-activities small {
+  display: block;
+}
+.project-card footer {
+  border-top: 1px solid var(--line);
+  padding: 0.65rem 1.1rem;
+}
+.workload-roster {
+  overflow: auto;
+}
+.workload-roster table {
+  width: 100%;
+  min-width: 385px;
+  text-align: left;
+  font-size: 0.87rem;
+}
+.workload-roster thead {
+  background: var(--surface-secondary);
+  color: var(--muted);
+}
+.workload-roster th,
+.workload-roster td {
+  padding: 0.7rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+.plant-form label.workload-checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.plant-form .workload-checkbox input {
+  width: auto;
+  appearance: auto;
+  accent-color: var(--blue);
+}
+@media (max-width: 930px) {
+  .workload-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.workload-source {
+  display: block;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  margin-top: 0.15rem;
+}
+.workload-other {
+  margin-top: 1rem;
+}
+.workload-other h3 {
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+}

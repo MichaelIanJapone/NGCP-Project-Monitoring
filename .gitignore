@@ -1,0 +1,14 @@
+node_modules/
+.npm-cache/
+.pgdata/
+*.log
+.env
+.env.test
+dist/
+coverage/
+*.accdb
+*.laccdb
+
+ngcp-access.json
+playwright-report/
+test-results/

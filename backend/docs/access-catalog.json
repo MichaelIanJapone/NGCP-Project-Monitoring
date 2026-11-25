@@ -1,0 +1,1886 @@
+﻿{
+    "source":  "SISD Management System Backend.accdb",
+    "sha256":  "B5A5FBAF99531638A79329B6E71A7F2060B2B8197D41AF9B397E5307813636E0",
+    "tables":  [
+                   {
+                       "name":  "~TMPCLP525581",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Categories of Grid Connection",
+                       "rowCount":  5,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Categories",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "GEA Status",
+                       "rowCount":  6,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "GEA Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Grid Connection Requirements",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Report",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [OTCA (SIS-FS Stage) List].[ID], [OTCA (SIS-FS Stage) List].[SIS ID] FROM [OTCA (SIS-FS Stage) List] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Details of Grid Connection Requirements",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Equivalent TDP Project Components",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [TDP Project Component].[ID], [TDP Project Component].[Project Component Name] FROM [TDP Project Component] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Memo Request Lists",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Memo Title",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Project Involved",
+                                          "type":  104,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant List].[ID], [Power Plant List].[Project Name as per DOE File] FROM [Power Plant List] ORDER BY [Project Name as per DOE File]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Memo Request Type",
+                                          "type":  104,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Memo Request Type].[ID], [Memo Request Type].[Memo Type] FROM [Memo Request Type] ORDER BY [Memo Type]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Assigned Engineer",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [SISD Personnel].[ID], [SISD Personnel].[Full Name] FROM [SISD Personnel] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Date Assigned",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Date Started by Engineer",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Date Submission for Review",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Date Uploaded to DASH",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "DASH Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Date Forwarded to RRA",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Memo Copy Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Memo Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Queued\";\"Ongoing Assessment\";\"Under Review\";\"Pending Approval\";\"Completed\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Memo Counter",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Details of Approved Interim Connection",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Estimated Target Completion of Interim Connection",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "New Target COD/ETC",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Remarks",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Memo Request Type",
+                       "rowCount":  6,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Memo Type",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "NGCP Region-District",
+                       "rowCount":  21,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Region District",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "NGCP AREA",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "NGCP Substation",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Grid",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Luzon\";\"Visayas\";\"Mindanao\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Substation Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "NGCP Region-District",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [NGCP Region-District].[ID], [NGCP Region-District].[Region District] FROM [NGCP Region-District] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Province",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant Location].[ID], [Power Plant Location].[Province] FROM [Power Plant Location] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Substation Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Existing\";\"New\"",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "Grid",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Grid"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "NGCP SubstationProvince",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Province"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "OTCA (PASS COTA-COTA Stage) List",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "OTCA Number",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "OTCA Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Ongoing Ticket\";\"Closed Ticket\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "OTCA/EVOSS Application Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "PASS COTA Engineer",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [SISD Personnel].[ID], [SISD Personnel].[Full Name] FROM [SISD Personnel] ORDER BY [Full Name]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Power Plant Name",
+                                          "type":  104,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant List].[ID], [Power Plant List].[Project Name as per DOE File] FROM [Power Plant List] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Power Plant Name (As Applied)",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Capacity in MWac (As Applied)",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Target Commercial Operation Date (As Applied)",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant\u0027s Location Lattitude",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant\u0027s Location Longitude",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "NGCP Substation Connection",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [NGCP Substation].[ID], [NGCP Substation].[Substation Name] FROM [NGCP Substation] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Voltage Level",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant Connection Voltage Level].[ID], [Power Plant Connection Voltage Level].[Voltage Level] FROM [Power Plant Connection Voltage Level] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Method of Connection",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Direct Connection\";\"Embedded Connection\";\"Tap Connection\";\"Thru Non-NGCP Substation\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Connection Configuration",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Double Circuit\";\"Single Circuit\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Proposed Connection Scheme",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Active PASS Deadline",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Start Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Stop Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Resume Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Submission Date for Review",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA DASH Uploading Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA DASH Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Released Date to RRA",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Document Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "COTA Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Ongoing Assessment\";\"Under Review\";\"Pending Approval\";\"Completed\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "COTA Counter Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Proceed to SIS Stage",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Yes\";\"No\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "SIS Stage",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [OTCA (SIS-FS Stage) List].[ID], [OTCA (SIS-FS Stage) List].[SIS ID] FROM [OTCA (SIS-FS Stage) List] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "OTCA (PASS COTA-COTA Stage) ListVoltage Level",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Voltage Level"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "OTCA (SIS-FS Stage) List",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS ID",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Target Start Date in OOS",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Engineer in Charge",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [SISD Personnel].[ID], [SISD Personnel].[Full Name] FROM [SISD Personnel] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "SIS Creator Type",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"NGCP\";\"Third Party\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "QSP Name",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [SIS Third Party Provider].[ID], [SIS Third Party Provider].[QSP Name] FROM [SIS Third Party Provider] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "SIS Report Type",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"SIS Full Blown Report\";\"SIS Highlights Report\";\"Highlights with Full Blown Report\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Power Plant Name",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant List].[ID], [Power Plant List].[Project Name as per DOE File] FROM [Power Plant List] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Power Plant Name (As Reflected in the SIS Report)",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Capacity in MWac (As Reflected in the SIS Report)",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Actual Start Date of SIS Engineer",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Final Submission Date of QSP",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Submission Date for Review",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS DASH Uploading Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS DASH Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Released Date to RRA",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Stop Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Resume Date",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Document Link",
+                                          "type":  12,
+                                          "size":  0,
+                                          "required":  false,
+                                          "attributes":  32770,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Queued SIS\";\"Ongoing SIS\";\"Under Review\";\"Pending Approval\";\"Completed\";\"Exempted\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "SIS Report Counter",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "SIS OTCA Counter",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Categories of Grid Connection Requirement",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Categories of Grid Connection].[ID], [Categories of Grid Connection].[Categories] FROM [Categories of Grid Connection] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "FS Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Queued\";\"Ongoing\";\"Completed\"",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "SIS ID",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "SIS ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Power Plant Connection Voltage Level",
+                       "rowCount":  7,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Voltage Level",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "Power Plant Connection Voltage LevelVoltage Level",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Voltage Level"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Power Plant List",
+                       "rowCount":  9,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Project Name as per DOE File",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Company Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Type",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant Type].[ID], [Power Plant Type].[Plant Type] FROM [Power Plant Type] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Rated MWac Capacity as per DOE File",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Location",
+                                          "type":  104,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Power Plant Location].[ID], [Power Plant Location].[Combined] FROM [Power Plant Location] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Target Commercial Operation Date (COD) as per DOE File",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Pre-Feasibility \u0026 Permitting\";\"Pre-Development Stage\";\"Development/Construction Stage\";\"Testing, Commissioning \u0026 Energization\";\"Commercial Operation\";\"On Hold\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Plant Completion (%)",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Latest COD",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Included in DOE Task Force 200 Projects",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Yes\";\"No\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "GEA Status",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [GEA Status].[ID], [GEA Status].[GEA Status] FROM [GEA Status] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "DOE Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Committed\";\"Indicative\";\"Prospective\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Planning Risk Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Fully Grid-Ready\";\"Interim Solution Confirmed\";\"At Risk\";\"Critical\";\"No Assessment Yet\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Plant Connection Status (EDD)",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [Status of Power Plant Connection (EDD)].[ID], [Status of Power Plant Connection (EDD)].[Classification] FROM [Status of Power Plant Connection (EDD)] ORDER BY [ID]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Group Implementor",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"By P\u0026E\";\"By O\u0026M\"",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Power Plant Location",
+                       "rowCount":  6,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Main Island",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Region",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Province",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Municipality",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Combined",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "Power Plant LocationProvince",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Province"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Power Plant Type",
+                       "rowCount":  11,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Type",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Plant Classification",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Variable Renewable Energy (VRE)\";\"Non Variable Renewable Energy (Non-VRE)\"",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "Power Plant TypePlant Type",
+                                           "unique":  false,
+                                           "primary":  false,
+                                           "fields":  [
+                                                          "Plant Type"
+                                                      ]
+                                       },
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "SIS Third Party Provider",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "QSP Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "SISD Personnel",
+                       "rowCount":  18,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Full Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Designation",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Division Head\";\"Manager\";\"Engineer\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Group",
+                                          "type":  109,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "\"Section 1\";\"Section 2\"",
+                                          "boundColumn":  1
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "Status of Power Plant Connection (EDD)",
+                       "rowCount":  9,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Classification",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "TDP Mother Project List",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Grid Area",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  "\"Luzon\";\"Visayas\";\"Mindanao\"",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Transmission Development Project Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "ERC Status",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Estimated Target Completion",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   },
+                   {
+                       "name":  "TDP Project Component",
+                       "rowCount":  0,
+                       "fields":  [
+                                      {
+                                          "name":  "ID",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  17,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Project Component Name",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "TDP Mother Project",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  "SELECT [TDP Mother Project List].[ID], [TDP Mother Project List].[Transmission Development Project Name] FROM [TDP Mother Project List] ORDER BY [Transmission Development Project Name]; ",
+                                          "boundColumn":  1
+                                      },
+                                      {
+                                          "name":  "Estimated Target Completion of Project Component",
+                                          "type":  8,
+                                          "size":  8,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Precon Activities (%)",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Construction Completion (%)",
+                                          "type":  4,
+                                          "size":  4,
+                                          "required":  false,
+                                          "attributes":  1,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      },
+                                      {
+                                          "name":  "Remarks",
+                                          "type":  10,
+                                          "size":  255,
+                                          "required":  false,
+                                          "attributes":  2,
+                                          "lookup":  null,
+                                          "boundColumn":  null
+                                      }
+                                  ],
+                       "indexes":  [
+                                       {
+                                           "name":  "PrimaryKey",
+                                           "unique":  true,
+                                           "primary":  true,
+                                           "fields":  [
+                                                          "ID"
+                                                      ]
+                                       }
+                                   ]
+                   }
+               ],
+    "relationships":  [
+                          {
+                              "name":  "Categories of Grid ConnectionOTCA (SIS-FS Stage) List",
+                              "parent":  "Categories of Grid Connection",
+                              "child":  "OTCA (SIS-FS Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Categories of Grid Connection Requirement"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "GEA StatusPower Plant List",
+                              "parent":  "GEA Status",
+                              "child":  "Power Plant List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "GEA Status"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Memo Request TypeMemo Request Lists",
+                              "parent":  "Memo Request Type",
+                              "child":  "Memo Request Lists",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Memo Request Type.Value"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "MSysNavPaneGroupCategoriesMSysNavPaneGroups",
+                              "parent":  "MSysNavPaneGroupCategories",
+                              "child":  "MSysNavPaneGroups",
+                              "attributes":  4352,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Id",
+                                                 "child":  "GroupCategoryID"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "MSysNavPaneGroupsMSysNavPaneGroupToObjects",
+                              "parent":  "MSysNavPaneGroups",
+                              "child":  "MSysNavPaneGroupToObjects",
+                              "attributes":  4352,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Id",
+                                                 "child":  "GroupID"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "NGCP Region-DistrictNGCP Substation",
+                              "parent":  "NGCP Region-District",
+                              "child":  "NGCP Substation",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Region District",
+                                                 "child":  "NGCP Region-District"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "NGCP SubstationOTCA (PASS COTA-COTA Stage) List",
+                              "parent":  "NGCP Substation",
+                              "child":  "OTCA (PASS COTA-COTA Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Substation Name",
+                                                 "child":  "NGCP Substation Connection"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "OTCA (SIS-FS Stage) ListGrid Connection Requirements",
+                              "parent":  "OTCA (SIS-FS Stage) List",
+                              "child":  "Grid Connection Requirements",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "SIS Report"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "OTCA (SIS-FS Stage) ListOTCA (PASS COTA-COTA Stage) List",
+                              "parent":  "OTCA (SIS-FS Stage) List",
+                              "child":  "OTCA (PASS COTA-COTA Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "SIS Stage"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant Connection VoltagOTCA (PASS COTA-COTA Stage) List",
+                              "parent":  "Power Plant Connection Voltage Level",
+                              "child":  "OTCA (PASS COTA-COTA Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Voltage Level",
+                                                 "child":  "Voltage Level"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant ListMemo Request Lists",
+                              "parent":  "Power Plant List",
+                              "child":  "Memo Request Lists",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Project Involved.Value"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant ListOTCA (PASS COTA-COTA Stage) List",
+                              "parent":  "Power Plant List",
+                              "child":  "OTCA (PASS COTA-COTA Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Power Plant Name.Value"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant ListOTCA (SIS-FS Stage) List",
+                              "parent":  "Power Plant List",
+                              "child":  "OTCA (SIS-FS Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Power Plant Name"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant LocationNGCP Substation",
+                              "parent":  "Power Plant Location",
+                              "child":  "NGCP Substation",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Province",
+                                                 "child":  "Province"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant LocationPower Plant List",
+                              "parent":  "Power Plant Location",
+                              "child":  "Power Plant List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Combined",
+                                                 "child":  "Plant Location.Value"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Power Plant TypePower Plant List",
+                              "parent":  "Power Plant Type",
+                              "child":  "Power Plant List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Plant Type",
+                                                 "child":  "Plant Type"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "SIS Third Party ProviderOTCA (SIS-FS Stage) List",
+                              "parent":  "SIS Third Party Provider",
+                              "child":  "OTCA (SIS-FS Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "QSP Name"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "SISD PersonnelMemo Request Lists",
+                              "parent":  "SISD Personnel",
+                              "child":  "Memo Request Lists",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Assigned Engineer"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "SISD PersonnelOTCA (PASS COTA-COTA Stage) List",
+                              "parent":  "SISD Personnel",
+                              "child":  "OTCA (PASS COTA-COTA Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "Full Name",
+                                                 "child":  "PASS COTA Engineer"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "SISD PersonnelOTCA (SIS-FS Stage) List",
+                              "parent":  "SISD Personnel",
+                              "child":  "OTCA (SIS-FS Stage) List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "SIS Engineer in Charge"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "Status of Power Plant Connection (EDD)Power Plant List",
+                              "parent":  "Status of Power Plant Connection (EDD)",
+                              "child":  "Power Plant List",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Plant Connection Status (EDD)"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "TDP Mother Project ListTDP Project Component",
+                              "parent":  "TDP Mother Project List",
+                              "child":  "TDP Project Component",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "TDP Mother Project"
+                                             }
+                                         ]
+                          },
+                          {
+                              "name":  "TDP Project ComponentGrid Connection Requirements",
+                              "parent":  "TDP Project Component",
+                              "child":  "Grid Connection Requirements",
+                              "attributes":  2,
+                              "fields":  [
+                                             {
+                                                 "parent":  "ID",
+                                                 "child":  "Equivalent TDP Project Components"
+                                             }
+                                         ]
+                          }
+                      ]
+}
