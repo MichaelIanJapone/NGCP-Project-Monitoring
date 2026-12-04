@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { audit, db, transaction } from './db.js';
+import { audit, db, transaction, type Database } from './db.js';
 import { fail, id, page, param, title } from './http.js';
 import { actor, roles } from './security.js';
 import { plantScope } from './scope.js';
 import { effectiveCod, memoCodSource, otcaCodSource } from './latest-cod.js';
+import { getReadiness } from './readiness-repository.js';
+import { planningRiskStatus, timeline } from './readiness-service.js';
+import { locationSelect, ngcpLocation, ngcpRegions, summarizeNgcpLocations } from './plant-ngcp-summary.js';
 
 export const plants = Router();
 const islands = ['Luzon', 'Visayas', 'Mindanao'] as const;
@@ -23,6 +26,28 @@ const recordedCoordinates: Prisma.PlantWhereInput = { otcaByPlants: { some: { ow
 const selections = <T extends z.ZodTypeAny>(value: T) =>
   z.union([value, z.array(value).min(1).max(100)])
     .transform(values => Array.isArray(values) ? values : [values]).optional();
+const directoryExtraFilters = z.object({
+  codYear: selections(z.string().regex(/^\d{4}$/)),
+  codQuarter: selections(z.enum(['1', '2', '3', '4'])),
+  codFrom: z.string().date().optional(),
+  codTo: z.string().date().optional(),
+  ngcpRegion: selections(z.enum([...Object.values(ngcpRegions), 'unclassified'])),
+  ngcpDistrict: selections(title),
+  sisStatus: selections(z.literal('approved')),
+}).refine(({ codFrom, codTo }) => (!codFrom && !codTo) || Boolean(codFrom && codTo && codFrom <= codTo), {
+  message: 'Provide a COD start date and an end date on or after it',
+  path: ['codTo'],
+});
+const sisApproved: Prisma.PlantWhereInput = { OR: [
+  { sisCompletedAsReported: true },
+  { studyByPlants: { some: { owner: { OR: [
+    { events: { some: { kind: 'APPROVE' } } },
+    { status: { equals: 'Completed', mode: 'insensitive' } },
+  ] } } } },
+] };
+const codSelect = {
+  doeTargetCod: true, latestCod: true, otcaByPlants: otcaCodSource, memoByPlants: memoCodSource,
+} satisfies Prisma.PlantSelect;
 const filters = z.object({
   search: z.string().trim().min(1).max(100).optional(),
   typeId: id.optional(),
@@ -33,6 +58,7 @@ const filters = z.object({
   geaId: selections(id),
   plantTypeId: selections(id),
   substationId: selections(id),
+  taskForce200: selections(z.enum(['yes', 'no', 'unrecorded'])),
 });
 const codMonth = z.union([z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.string().date()])
   .transform(value => new Date(value.slice(0, 7) + '-01'));
@@ -79,8 +105,13 @@ plants.get('/plants/entry-options', roles('MANAGER', 'ENGINEER'), async (_req, r
   res.json({ ...choices, types, locations, geaStatuses, connectionStatuses });
 });
 
-function directoryWhere(query: unknown): Prisma.PlantWhereInput {
-  const { search, typeId, locationId, plantStatus, region, doeStatus, geaId, plantTypeId, substationId } = filters.parse(query);
+export function directoryWhere(query: unknown): Prisma.PlantWhereInput {
+  const { search, typeId, locationId, plantStatus, region, doeStatus, geaId, plantTypeId, substationId, taskForce200 } = filters.parse(query);
+  const taskForceConditions: Prisma.PlantWhereInput[] = (taskForce200 ?? []).map(value =>
+    value === 'unrecorded'
+      ? { OR: [{ includedInDoeTaskForce200Projects: null }, { includedInDoeTaskForce200Projects: '' }] }
+      : { includedInDoeTaskForce200Projects: { equals: value, mode: 'insensitive' } },
+  );
   const regionConditions: Prisma.PlantWhereInput[] = (region ?? []).map(value =>
     value === 'unclassified'
       ? { locations: { none: { target: namedPlace }, some: locationId ? { targetId: locationId } : undefined }, NOT: recordedCoordinates }
@@ -93,6 +124,7 @@ function directoryWhere(query: unknown): Prisma.PlantWhereInput {
     typeId, plantStatus,
     AND: [
       ...(regionConditions.length ? [{ OR: regionConditions }] : []),
+      ...(taskForceConditions.length ? [{ OR: taskForceConditions }] : []),
       ...(plantTypeId ? [{ typeId: { in: plantTypeId } }] : []),
       ...(substationId ? [{ OR: [
         { connectionSubstationId: { in: substationId } },
@@ -106,7 +138,35 @@ function directoryWhere(query: unknown): Prisma.PlantWhereInput {
   };
 }
 
-plants.get('/plants/filter-options', async (_req, res) => {
+async function powerPlantWhere(query: unknown, database: Database): Promise<Prisma.PlantWhereInput> {
+  let where = directoryWhere(query);
+  const { codYear, codQuarter, codFrom, codTo, ngcpRegion, ngcpDistrict, sisStatus } = directoryExtraFilters.parse(query);
+  if (sisStatus) where = { AND: [where, sisApproved] };
+  if (codYear || codQuarter || (codFrom && codTo)) {
+    const candidates = await database.plant.findMany({ where, select: { id: true, ...codSelect } });
+    const matches = candidates.filter(plant => {
+      const cod = effectiveCod(plant);
+      if (!cod) return false;
+      const date = cod.toISOString().slice(0, 10);
+      return (!codFrom || date >= codFrom) && (!codTo || date <= codTo)
+        && (!codYear || codYear.includes(String(cod.getUTCFullYear()).padStart(4, '0')))
+        && (!codQuarter || codQuarter.some(quarter => Number(quarter) === Math.floor(cod.getUTCMonth() / 3) + 1));
+    });
+    where = { ...where, id: { in: matches.map(plant => plant.id) } };
+  }
+  if (ngcpRegion || ngcpDistrict) {
+    const candidates = await database.plant.findMany({ where, select: { id: true, ...locationSelect } });
+    const matches = candidates.filter(plant => {
+      const { region, district } = ngcpLocation(plant);
+      return (!ngcpRegion || ngcpRegion.includes(region ?? 'unclassified'))
+        && (!ngcpDistrict || ngcpDistrict.includes(district ?? 'unclassified'));
+    });
+    where = { ...where, id: { in: matches.map(plant => plant.id) } };
+  }
+  return where;
+}
+
+plants.get('/plants/filter-options', async (req, res) => {
   const [statuses, gea, types, substations] = await Promise.all([
     db.plant.findMany({ where: { doeStatus: { not: null } }, distinct: ['doeStatus'], select: { doeStatus: true } }),
     db.geaStatus.findMany({ select: { id: true, geaStatus: true }, orderBy: [{ geaStatus: 'asc' }, { id: 'asc' }] }),
@@ -117,7 +177,9 @@ plants.get('/plants/filter-options', async (_req, res) => {
   for (const status of [...choices.doeStatuses, ...statuses.map(row => row.doeStatus)]) {
     if (status && !doe.has(status.toLowerCase())) doe.set(status.toLowerCase(), status);
   }
+  const extras = req.query.powerPlants === 'true' ? await powerPlantFilterOptions() : {};
   res.json({
+    ...extras,
     doeStatus: [...doe.values()].sort().map(value => ({ value, label: value })),
     geaId: gea.flatMap(row => row.geaStatus ? [{ value: row.id, label: row.geaStatus }] : []),
     plantTypeId: types.flatMap(row => row.plantType ? [{ value: row.id, label: row.plantType }] : []),
@@ -125,25 +187,40 @@ plants.get('/plants/filter-options', async (_req, res) => {
   });
 });
 
+async function powerPlantFilterOptions() {
+  const [plants, districts] = await Promise.all([
+    db.plant.findMany({ select: codSelect }),
+    db.regionDistrict.findMany({ select: { regionDistrict: true } }),
+  ]);
+  const years = [...new Set(plants.flatMap(plant => {
+    const date = effectiveCod(plant);
+    return date ? [String(date.getUTCFullYear()).padStart(4, '0')] : [];
+  }))].sort().reverse();
+  const districtCodes = [...new Set(districts.flatMap(row => row.regionDistrict?.trim().toUpperCase() || []))]
+    .sort((a, b) => a.localeCompare(b, 'en-PH', { numeric: true }));
+  const options = (values: string[]) => values.map(value => ({ value, label: value }));
+  const unclassified = { value: 'unclassified', label: 'Unclassified' };
+  return {
+    codYear: options(years),
+    codQuarter: ['1', '2', '3', '4'].map(value => ({ value, label: 'Q' + value })),
+    ngcpRegion: [...options(Object.values(ngcpRegions)), unclassified],
+    ngcpDistrict: [...options(districtCodes), unclassified],
+    sisStatus: [{ value: 'approved', label: 'Approved or completed' }],
+  };
+}
+
 plants.get('/plants/region-summary', async (req, res) => {
-  const where = directoryWhere(req.query);
   const summary = await db.$transaction(async tx => {
+    const where = await powerPlantWhere(req.query, tx);
     const capacities = await tx.plant.aggregate({
       where,
       _count: { _all: true, ratedMwacCapacityAsPerDoeFile: true },
       _sum: { ratedMwacCapacityAsPerDoeFile: true },
     });
-    const sisApprovedPlants = await tx.plant.count({ where: {
-      AND: [where, { OR: [
-        { sisCompletedAsReported: true },
-        { studyByPlants: { some: { owner: { OR: [
-          { events: { some: { kind: 'APPROVE' } } },
-          { status: { equals: 'Completed', mode: 'insensitive' } },
-        ] } } } },
-      ] }],
-    } });
+    const sisApprovedPlants = await tx.plant.count({ where: { AND: [where, sisApproved] } });
     return {
       sisApprovedPlants,
+      plantsByNgcpLocation: await summarizeNgcpLocations(tx, where),
       totalRatedCapacityMwac: capacities._sum.ratedMwacCapacityAsPerDoeFile,
       plantsWithRatedCapacity: capacities._count.ratedMwacCapacityAsPerDoeFile,
       totalPlants: capacities._count._all,
@@ -153,16 +230,30 @@ plants.get('/plants/region-summary', async (req, res) => {
 });
 
 plants.get('/plants', async (req, res) => {
-  const where = directoryWhere(req.query);
-  res.json(await db.plant.findMany({ where, include: { type: { select: { plantType: true } }, locations: { select: { target: { select: { province: true, municipality: true, mainIsland: true } } } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], ...page(req) }));
+  const where = await powerPlantWhere(req.query, db);
+  const rows = await db.plant.findMany({
+    where,
+    include: {
+      type: { select: { plantType: true } },
+      locations: { select: { target: { select: { province: true, municipality: true, mainIsland: true } } } },
+      otcaByPlants: otcaCodSource,
+      memoByPlants: memoCodSource,
+    },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], ...page(req),
+  });
+  res.json(rows.map(row => {
+    const { otcaByPlants, memoByPlants, ...plant } = row;
+    return { ...plant, effectiveCod: effectiveCod(row) };
+  }));
 });
 
 plants.get('/plants/map', async (req, res) => {
-  const where = directoryWhere(req.query);
+  const where = await powerPlantWhere(req.query, db);
   res.json(await db.plant.findMany({
     where,
     select: {
-      id: true, name: true,
+      id: true, name: true, ratedMwacCapacityAsPerDoeFile: true,
+      type: { select: { plantType: true } },
       locations: { select: { target: { select: { province: true, municipality: true } } } },
       otcaByPlants: {
         where: { owner: { plantSLocationLattitude: { not: null }, plantSLocationLongitude: { not: null } } },
@@ -187,7 +278,12 @@ plants.get('/plants/:id', async (req, res) => {
   });
   if (!result) return fail(404, 'Plant not found');
   const { otcaByPlants, memoByPlants, ...plant } = result;
-  res.json({ ...plant, effectiveCod: effectiveCod(result) });
+  const readiness = await getReadiness({ id: plant.id });
+  res.json({
+    ...plant,
+    effectiveCod: effectiveCod(result),
+    calculatedPlanningRiskStatus: planningRiskStatus(readiness ? timeline(readiness) : []),
+  });
 });
 
 plants.post('/plants', roles('MANAGER', 'ENGINEER'), async (req, res) => {

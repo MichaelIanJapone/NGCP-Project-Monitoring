@@ -1,6 +1,6 @@
 import type { Readiness } from "./api";
 export type Range = { start: number; end: number };
-export type Filter = "all" | "aligned" | "mismatched" | "interim" | "unassessed";
+export type Filter = "all" | "aligned" | "mismatched" | "interim" | "unassessed" | "fully-grid-ready";
 export function monthIndex(value: string | null) {
   if (!value) return null;
   const match = /^(\d{4})-(0[1-9]|1[0-2])(?:-|$)/.exec(value);
@@ -21,7 +21,7 @@ export function monthLabel(value: string | null) {
 }
 export function defaultRange(rows: Readiness[]): Range {
   const months = rows
-    .flatMap((row) => [monthIndex(row.doeTargetCod), monthIndex(row.tpdcEtc)])
+    .flatMap((row) => [monthIndex(row.effectiveCod), monthIndex(row.tpdcEtc)])
     .filter((month) => month !== null);
   if (!months.length) {
     const year = new Date().getFullYear();
@@ -46,12 +46,14 @@ export function groupPlants(rows: Readiness[]) {
 
 export function groupFilter(rows: Readiness[], filter: Filter) {
   if (filter === "all") return rows;
+  if (filter === "fully-grid-ready") return rows.filter(row => row.isFullyGridReady);
   return groupPlants(rows)
     .filter((group) =>
       filter === "interim"
         ? group.some((row) => row.hasInterimCoverage)
         : filter === "mismatched"
-          ? group.some((row) => row.scheduleStatus === "MISMATCHED")
+          ? !group.some((row) => row.hasInterimCoverage) &&
+            group.some((row) => row.scheduleStatus === "MISMATCHED")
           : filter === "unassessed"
             ? group.every((row) => row.tpdcEtc === null)
             : group.every((row) => row.scheduleStatus === "ALIGNED"),
@@ -69,19 +71,21 @@ export function plantSchedule(rows: Readiness[]) {
       components: [],
     };
     entry.components.push(row.componentName || "Unnamed component");
+    if (row.tpdcEtc > entry.date) entry.date = row.tpdcEtc;
     etcByMonth.set(month, entry);
   }
   const completions = [...etcByMonth.entries()]
     .sort(([a], [b]) => a - b)
     .map(([, entry]) => entry);
   const latest = completions.at(-1)?.date ?? null;
-  const cod = monthIndex(rows[0].doeTargetCod);
+  const cod = monthIndex(rows[0].effectiveCod);
   const etc = monthIndex(latest);
   const gap = cod === null || etc === null ? null : etc - cod;
   const incomplete = rows.some(
     (row) => row.scheduleStatus === "INSUFFICIENT_DATA",
   );
-  return { completions, latest, gap, incomplete };
+  const latestFromInterim = latest !== null && rows.some(row => row.fromInterimMemo && row.tpdcEtc === latest);
+  return { completions, latest, latestFromInterim, gap, incomplete };
 }
 export function positions(row: Readiness, range: Range) {
   const position = (month: number) =>
@@ -90,7 +94,7 @@ export function positions(row: Readiness, range: Range) {
     month !== null && month >= range.start && month <= range.end
       ? position(month)
       : null;
-  const cod = monthIndex(row.doeTargetCod),
+  const cod = monthIndex(row.effectiveCod),
     etc = monthIndex(row.tpdcEtc);
   let interval: { left: number; width: number } | null = null;
   if (cod !== null && etc !== null && cod !== etc) {

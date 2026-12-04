@@ -1,9 +1,9 @@
+import { DetailLink } from "./detail-links";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
 import { X } from "lucide-react";
-import { api, type User } from "./lib/api";
+import { api } from "./lib/api";
 import { activityClock, type ActivityKind } from "./lib/activity-clock";
 import { Button } from "./components/ui/button";
 import "./activities.css";
@@ -32,7 +32,6 @@ export type Entry = Row & {
   resume: string | null;
   milestones: [string, string | null][];
 };
-type Event = { id: string; kind: string; occurredAt: string };
 
 const stages = {
   otca: {
@@ -89,6 +88,7 @@ const date = (value: string | null) =>
     ? formatter.format(new Date(value))
     : "—";
 
+
 export function entry(row: Row, kind: ActivityKind): Entry {
   const stage = stages[kind];
   const field = (key: string) =>
@@ -142,45 +142,24 @@ export function DeadlineStatus({
     </span>
   );
 }
-function Pager({
-  page,
-  more,
-  change,
-}: {
-  page: number;
-  more: boolean;
-  change: (page: number) => void;
-}) {
-  if (page === 1 && !more) return null;
-  return (
-    <div className="work-pager">
-      <span>Page {page}</span>
-      <Button disabled={page === 1} onClick={() => change(page - 1)}>
-        Previous
-      </Button>
-      <Button disabled={!more} onClick={() => change(page + 1)}>
-        Next
-      </Button>
-    </div>
-  );
-}
 
 export function Details({
   row,
-  user,
   clock,
   close,
   editable = false,
+  description,
+  besidePlant = false,
   children,
 }: {
   row: Entry;
-  user: User;
   clock: Clock;
   close: () => void;
   editable?: boolean;
+  description?: string;
+  besidePlant?: boolean;
   children?: ReactNode;
 }) {
-  const [historyPage, setHistoryPage] = useState(1);
   const path = `/${row.kind}/${row.id}`;
   const cache = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -232,11 +211,6 @@ export function Details({
     setFormError("");
     save.mutate(changes);
   }
-  const events = useQuery({
-    queryKey: ["activity-events", user.id, row.kind, row.id, historyPage],
-    queryFn: ({ signal }) =>
-      api<Event[]>(path + `/events?limit=25&page=${historyPage}`, { signal }),
-  });
   return (
     <Dialog.Root
       open
@@ -245,9 +219,9 @@ export function Details({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
+        <Dialog.Overlay className={besidePlant ? "overlay plant-linked-overlay" : "overlay"} />
         <Dialog.Content
-          className="details activity-details"
+          className={besidePlant ? "details activity-details plant-linked-preview" : "details activity-details"}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             document.querySelector<HTMLElement>("[data-active-work]")?.focus();
@@ -264,7 +238,7 @@ export function Details({
           </Dialog.Close>
           <Dialog.Title>{row.reference}</Dialog.Title>
           <Dialog.Description>
-            {stages[row.kind].label} record
+            {description ?? stages[row.kind].label + " record"}
           </Dialog.Description>
           <div className="activity-summary">
             <span>
@@ -280,9 +254,9 @@ export function Details({
               <ul>
                 {row.plants.map(({ target }) => (
                   <li key={target.id}>
-                    <Link to={"/power-plants?plant=" + target.id}>
+                    <DetailLink to={"/power-plants?plant=" + target.id}>
                       {target.name || "Unnamed plant"}
-                    </Link>
+                    </DetailLink>
                   </li>
                 ))}
               </ul>
@@ -342,32 +316,6 @@ export function Details({
                 </div>
               </form>
             )}
-          </section>
-          <section>
-            <h3>Activity history</h3>
-            {events.isPending ? (
-              <p>Loading history…</p>
-            ) : events.isError ? (
-              <p role="alert">
-                Couldn’t load history.{" "}
-                <Button onClick={() => void events.refetch()}>Try again</Button>
-              </p>
-            ) : events.data.length ? (
-              <ul>
-                {events.data.map((event) => (
-                  <li key={event.id}>
-                    {event.kind.replaceAll("_", " ")} · {date(event.occurredAt)}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No recorded activity history.</p>
-            )}
-            <Pager
-              page={historyPage}
-              more={events.data?.length === 25}
-              change={setHistoryPage}
-            />
           </section>
         </Dialog.Content>
       </Dialog.Portal>

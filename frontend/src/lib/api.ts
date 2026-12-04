@@ -2,22 +2,39 @@ export type Role = "MANAGER" | "SENIOR_HEAD" | "ENGINEER";
 export type User = { id: string; name: string; email: string; role: Role };
 export type Summary = {
   monitoredPlants: number;
+  totalRatedCapacityMw: number;
+  capacityByPlantType: { name: string; capacityMw: number }[];
   alignedPlants: number;
   mismatchedPlants: number;
   interimCoveredPlants: number;
   insufficientScheduleDataPlants: number;
   unassessedPlants: number;
+  fullyGridReadyPlants: number;
 };
 export type Readiness = {
   plantId: string;
   plantName: string | null;
+  company: string | null;
+  ratedCapacityMw: number | null;
   componentId: string | null;
   componentName: string | null;
   doeTargetCod: string | null;
+  effectiveCod: string | null;
   tpdcEtc: string | null;
+  fromInterimMemo?: boolean;
   monthGap: number | null;
   scheduleStatus: "ALIGNED" | "MISMATCHED" | "INSUFFICIENT_DATA";
   hasInterimCoverage: boolean;
+  isFullyGridReady: boolean;
+  primaryGridRequirements: string[];
+  gridRequirementSchedules?: { requirement: string; etc: string | null }[];
+  interimProjects: {
+    memoId: string;
+    title: string | null;
+    details: string | null;
+    etc: string | null;
+    documentUrl: string | null;
+  }[];
 };
 export type Plant = {
   name: string | null;
@@ -54,11 +71,11 @@ export async function api<T>(
   if (!response.ok) throw new ApiError(response.status);
   return response.status === 204 ? (undefined as T) : response.json();
 }
-export async function loadTimeline(signal: AbortSignal) {
+export async function loadTimeline(signal: AbortSignal, filterQuery = "") {
   const rows: Readiness[] = [];
   for (let page = 1; page <= 10000; page++) {
     const batch = await api<Readiness[]>(
-      `/dashboard/readiness-timeline?limit=100&page=${page}`,
+      `/dashboard/readiness-timeline?limit=100&page=${page}${filterQuery ? "&" + filterQuery : ""}`,
       { signal },
     );
     rows.push(...batch);

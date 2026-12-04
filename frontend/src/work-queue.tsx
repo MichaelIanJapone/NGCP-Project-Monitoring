@@ -1,7 +1,7 @@
+import { DetailLink } from "./detail-links";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Link,
   Navigate,
   useSearchParams,
   useOutletContext,
@@ -54,9 +54,9 @@ const tabs = [
   },
   {
     id: "tdp",
-    title: "TDP Projects",
+    title: "TDP Mother Project List",
     status: "ERC status",
-    rule: "Due dates use the recorded estimated completion dates.",
+    rule: "",
   },
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
@@ -73,15 +73,17 @@ type Field = {
   max?: number;
 };
 type Option = { id: string; label: string };
+type ComponentPlant = { id: string; name: string | null; ratedMwacCapacityAsPerDoeFile: number | null };
 type QueueRow = Row & {
   name?: string | null;
   cotaStatus?: string | null;
   ercStatus?: string | null;
   types?: { targetId: string }[];
   tdpComponentByProject?: QueueRow[];
+  project?: { id: string; name: string | null; gridArea: string | null; ercStatus: string | null } | null;
   connectionRequirementByStudy?: QueueRow[];
   connectionRequirementByComponent?: {
-    study: { plants?: Row["plants"] } | null;
+    study: { plants: { target: ComponentPlant }[] } | null;
   }[];
   component?: {
     name: string | null;
@@ -92,7 +94,9 @@ type EditorState = {
   stage: Stage;
   row?: QueueRow;
   projectId?: string;
+  projectName?: string;
   studyId?: string;
+  plant?: { id: string; name: string };
 };
 const columns = [
   "Reference / plant",
@@ -121,11 +125,29 @@ const displayDate = (value: string | null) =>
     : "—";
 const string = (row: QueueRow | undefined, key: string) =>
   typeof row?.[key] === "string" ? row[key] : null;
+const mwac = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 6 });
+const componentPlants = (component: QueueRow) =>
+  (component.connectionRequirementByComponent ?? []).flatMap(
+    ({ study }) => study?.plants.map(({ target }) => target) ?? [],
+  );
+const uniquePlants = (plants: ComponentPlant[]) =>
+  [...new Map(plants.map(plant => [plant.id, plant])).values()];
+
+function TdpPlantLink({ plant }: { plant: ComponentPlant }) {
+  const capacity = plant.ratedMwacCapacityAsPerDoeFile;
+  return (
+    <DetailLink to={"/power-plants?plant=" + plant.id}>
+      {plant.name || "Unnamed plant"}
+      {capacity != null && <small>{mwac.format(capacity)} MWac</small>}
+    </DetailLink>
+  );
+}
 
 async function allPages<T>(path: string, signal: AbortSignal) {
   const rows: T[] = [];
   for (let page = 1; page <= 10000; page++) {
-    const next = await api<T[]>(`${path}?limit=100&page=${page}`, { signal });
+    const separator = path.includes("?") ? "&" : "?";
+    const next = await api<T[]>(`${path}${separator}limit=100&page=${page}`, { signal });
     rows.push(...next);
     if (next.length < 100) return rows;
   }
@@ -327,22 +349,25 @@ const stageLabel = (stage: Stage) =>
       ? "grid connection requirement"
       : tabs.find((tab) => tab.id === stage)!.title;
 
-function QueueEditor({
+export function QueueEditor({
   state,
   user,
   close,
   onSaved,
+  besidePlant = false,
 }: {
   state: EditorState;
   user: User;
   close: () => void;
   onSaved: () => void;
+  besidePlant?: boolean;
 }) {
   const cache = useQueryClient();
   const [error, setError] = useState("");
   const create = !state.row;
+  const fixedProject = create && state.stage === "component" ? state.projectId : undefined;
   const config = useQuery({
-    queryKey: ["work-queue-options", user.id, state.stage, create],
+    queryKey: ["work-queue-options", user.id, state.stage, create, state.plant?.id, fixedProject],
     queryFn: async ({ signal }) => {
       const spec = await api<{ create: Field[]; edit: Field[] }>(
         "/work-queue/fields/" + state.stage,
@@ -351,7 +376,10 @@ function QueueEditor({
       const fields = spec[create ? "create" : "edit"];
       const names = [
         ...new Set(
-          fields.flatMap((field) => (field.lookup ? [field.lookup] : [])),
+          fields.flatMap((field) =>
+            field.lookup && !(state.plant && field.key === "plantIds") &&
+              !(fixedProject && field.key === "projectId") ? [field.lookup] : [],
+          ),
         ),
       ];
       const options = Object.fromEntries(
@@ -361,7 +389,13 @@ function QueueEditor({
               [
                 name,
                 (
-                  await allPages<Option>("/work-queue/lookups/" + name, signal)
+                  await allPages<Option>(
+                    "/work-queue/lookups/" + name +
+                      (name === "pendingCota" && state.plant
+                        ? "?plantId=" + encodeURIComponent(state.plant.id)
+                        : ""),
+                    signal,
+                  )
                 ).sort((a, b) => a.label.localeCompare(b.label)),
               ] as const,
           ),
@@ -393,8 +427,10 @@ function QueueEditor({
             "summary",
             "plant-readiness",
             "directory-plant",
+            "plant-directory",
             "plant-region-summary",
             "plant-map",
+            "plant-filter-options",
           ].includes(String(queryKey[0])),
       });
       onSaved();
@@ -440,16 +476,25 @@ function QueueEditor({
     (field) =>
       field.required &&
       field.lookup &&
+      !(state.plant && field.key === "plantIds") &&
+      !(fixedProject && field.key === "projectId") &&
       !config.data?.options[field.lookup]?.length,
   );
   const missingMessage =
     missing?.key === "letterId"
       ? "An approved, unused Memo letter is required before a Memo can be added."
       : missing?.key === "otcaId"
-        ? "There are no OTCA / PASS records waiting for a COTA stage."
+        ? state.plant
+          ? "This plant has no linked OTCA / PASS record waiting for a COTA stage."
+          : "There are no OTCA / PASS records waiting for a COTA stage."
         : missing
           ? "No options are available for " + missing.label + "."
           : null;
+  const overlayClass = besidePlant ? "overlay plant-linked-overlay"
+    : state.plant ? "overlay plant-activity-overlay" : "overlay";
+  const editorClass = "plant-modal plant-entry-modal queue-editor" +
+    (besidePlant ? " details plant-linked-preview"
+      : state.plant ? " plant-activity-editor" : "");
   return (
     <Dialog.Root
       open
@@ -458,8 +503,8 @@ function QueueEditor({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="plant-modal plant-entry-modal queue-editor">
+        <Dialog.Overlay className={overlayClass} />
+        <Dialog.Content className={editorClass}>
           <Dialog.Close asChild>
             <Button
               className="close"
@@ -495,7 +540,21 @@ function QueueEditor({
                 </p>
               )}
               <div className="queue-editor-fields">
-                {config.data.fields.map((field) => (
+                {state.plant && (
+                  <div>
+                    <strong>Power plant</strong>
+                    <p>{state.plant.name}</p>
+                  </div>
+                )}
+                {config.data.fields.map((field) => fixedProject && field.key === "projectId" ? (
+                  <div key={field.key}>
+                    <strong>TDP mother project</strong>
+                    <p>{state.projectName || "Unnamed TDP project"}</p>
+                    <input type="hidden" name={field.key} value={fixedProject} />
+                  </div>
+                ) : state.plant && field.key === "plantIds" ? (
+                  <input key={field.key} type="hidden" name={field.key} value={state.plant.id} />
+                ) : (
                   <InputField
                     key={field.key}
                     field={field}
@@ -542,22 +601,15 @@ function TdpDetails({
   close,
   edit,
   today,
+  besidePlant = false,
 }: {
   row: QueueRow;
   close: () => void;
   edit: (state: EditorState) => void;
   today: string;
+  besidePlant?: boolean;
 }) {
-  const plants = new Map(
-    (row.tdpComponentByProject ?? []).flatMap((component) =>
-      (component.connectionRequirementByComponent ?? []).flatMap(
-        (requirement) =>
-          (requirement.study?.plants ?? []).map(
-            ({ target }) => [target.id, target.name] as const,
-          ),
-      ),
-    ),
-  );
+  const plants = uniquePlants((row.tdpComponentByProject ?? []).flatMap(componentPlants));
   return (
     <Dialog.Root
       open
@@ -566,8 +618,8 @@ function TdpDetails({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="details activity-details">
+        <Dialog.Overlay className={besidePlant ? "overlay plant-linked-overlay" : "overlay"} />
+        <Dialog.Content className={besidePlant ? "details activity-details plant-linked-preview" : "details activity-details"}>
           <Dialog.Close asChild>
             <Button className="close" aria-label="Close project">
               <X size={18} />
@@ -591,17 +643,11 @@ function TdpDetails({
               </div>
             </dl>
           </section>
-          {!!plants.size && (
+          {!!plants.length && (
             <section>
               <h3>Linked power plants</h3>
               <ul>
-                {[...plants.entries()].map(([id, name]) => (
-                  <li key={id}>
-                    <Link to={"/power-plants?plant=" + id}>
-                      {name || "Unnamed plant"}
-                    </Link>
-                  </li>
-                ))}
+                {plants.map(plant => <li key={plant.id}><TdpPlantLink plant={plant} /></li>)}
               </ul>
             </section>
           )}
@@ -609,7 +655,7 @@ function TdpDetails({
             <div className="queue-panel-heading">
               <h3>Project components</h3>
               <Button
-                onClick={() => edit({ stage: "component", projectId: row.id })}
+                onClick={() => edit({ stage: "component", projectId: row.id, projectName: row.name ?? undefined })}
               >
                 <Plus size={15} /> Add component
               </Button>
@@ -665,9 +711,6 @@ function TdpDetails({
                         limit: null,
                       }}
                     />
-                    {string(component, "remarks") && (
-                      <p>{string(component, "remarks")}</p>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -767,13 +810,14 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
         replace
       />
     );
-  const heading = tdpOnly ? "TDP Projects" : "Activities";
   return (
     <section className="queue">
-      <header className="work-heading">
-        <p className="eyebrow">Project Performance / {heading}</p>
-        <h1>{heading}</h1>
-      </header>
+      {!tdpOnly && (
+        <header className="work-heading">
+          <p className="eyebrow">Project Performance / Activities</p>
+          <h1>Activities</h1>
+        </header>
+      )}
       {!tdpOnly && (
         <div className="queue-tabs" role="group" aria-label="Activity type">
           {activityTabs.map((item) => (
@@ -861,7 +905,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
               {kind === "memos"
                 ? "Memo"
                 : kind === "tdp"
-                  ? "TDP project"
+                  ? "TDP mother project"
                   : kind === "cota"
                     ? "COTA stage"
                     : kind === "pass"
@@ -903,7 +947,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
             <table className="work-table">
               <thead>
                 <tr>
-                  {columns.map((label, index) => (
+                  {(tdpOnly ? ["Mother project", "Grid area", "ERC status", "Estimated completion", "Project components", "Actions"] : columns).map((label, index) => (
                     <th key={label} scope="col">
                       {index === 1 && kind === "tdp"
                         ? "Grid area"
@@ -940,12 +984,10 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
                             <ArrowUpRight size={14} aria-hidden="true" />
                           </button>
                           <small>
-                            {kind === "tdp"
-                              ? `${row.tdpComponentByProject?.length ?? 0} components`
-                              : row.plants
+                            {!tdpOnly && (row.plants
                                   ?.map((link) => link.target.name)
                                   .filter(Boolean)
-                                  .join(" · ") || "—"}
+                                  .join(" · ") || "—")}
                           </small>
                         </th>
                         <td>
@@ -954,12 +996,26 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
                             : row.engineer?.name || "—"}
                         </td>
                         <td>{statusOf(kind, row)}</td>
-                        <td className="work-date">{displayDate(start)}</td>
-                        <td className="work-date">{displayDate(due)}</td>
-                        <td>{clock.days ?? "—"}</td>
-                        <td>
-                          <DeadlineStatus clock={clock} />
-                        </td>
+                        {tdpOnly ? (
+                          <>
+                            <td className="work-date">{displayDate(string(row, "etc"))}</td>
+                            <td>
+                              <div className="queue-toolbar-actions">
+                                <span>{row.tdpComponentByProject?.length ?? 0}</span>
+                                <Button onClick={() => setEditing({ stage: "component", projectId: row.id, projectName: row.name ?? undefined })}>
+                                  <Plus size={15} /> Add component
+                                </Button>
+                              </div>
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="work-date">{displayDate(start)}</td>
+                            <td className="work-date">{displayDate(due)}</td>
+                            <td>{clock.days ?? "—"}</td>
+                            <td><DeadlineStatus clock={clock} /></td>
+                          </>
+                        )}
                         <td>
                           <Button
                             onClick={() => setEditing({ stage: kind, row })}
@@ -994,7 +1050,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
             </Button>
           </div>
         )}
-        <p className="work-rule">{tab.rule}</p>
+        {tab.rule && <p className="work-rule">{tab.rule}</p>}
       </div>
       {recordId && query.isSuccess && !selection && (
         <div className="work-empty" role="status">
@@ -1017,7 +1073,6 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
         <Details
           key={kind + selection.id}
           row={stageEntry(kind, selection)}
-          user={user}
           clock={schedule(kind, selection, today).clock}
           close={() => setRecord(null)}
         >
@@ -1092,12 +1147,266 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
           onSaved={() => {
             setEditing(null);
             if (editingLinked) setRecord(null);
-            setNotice("Assignment saved.");
+            setNotice(activeEditor.stage === "component" ? "Component saved." : activeEditor.stage === "tdp" ? "Mother project saved." : "Assignment saved.");
           }}
         />
       )}
       {letters && (
         <MemoLettersPanel user={user} close={() => setLetters(false)} />
+      )}
+    </section>
+  );
+}
+
+export function QueuePreview({
+  stage, id, user, close, besidePlant = false,
+}: { stage: Tab; id: string; user: User; close: () => void; besidePlant?: boolean }) {
+  const today = useManilaToday();
+  const [editing, setEditing] = useState<EditorState | null>(null);
+  const [saved, setSaved] = useState(false);
+  const query = useQuery({
+    queryKey: ["work-queue", user.id, stage, id],
+    queryFn: async ({ signal }) => {
+      const rows = await api<QueueRow[]>("/work-queue/" + stage + "?" + new URLSearchParams({ record: id }), { signal });
+      return rows[0] ?? null;
+    },
+  });
+  if (editing) {
+    return (
+      <QueueEditor
+        state={editing}
+        user={user}
+        besidePlant={besidePlant}
+        close={() => setEditing(null)}
+        onSaved={() => {
+          setSaved(true);
+          setEditing(null);
+        }}
+      />
+    );
+  }
+  const row = query.data;
+  if (!row) {
+    return (
+      <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className={besidePlant ? "overlay plant-linked-overlay" : "overlay"} />
+          <Dialog.Content className={besidePlant ? "details activity-details plant-linked-preview" : "details activity-details"} aria-describedby={undefined}>
+            <Dialog.Close asChild><Button className="close" aria-label="Close details"><X size={18} /></Button></Dialog.Close>
+            <Dialog.Title>Record details</Dialog.Title>
+            {query.isPending ? <p role="status">Loading details…</p> : (
+              <p role="alert">This record couldn’t be loaded.{" "}<Button onClick={() => void query.refetch()}>Try again</Button></p>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    );
+  }
+  if (stage === "tdp") return <TdpDetails row={row} today={today} close={close} edit={setEditing} besidePlant={besidePlant} />;
+  return (
+    <Details row={stageEntry(stage, row)} clock={schedule(stage, row, today).clock}
+      description={stageLabel(stage) + " record"} close={close} besidePlant={besidePlant}>
+      {besidePlant && (
+        <section>
+          <Button onClick={() => {
+            setSaved(false);
+            setEditing({ stage, row });
+          }}>Edit activity</Button>
+          {saved && <p className="plant-message" role="status">Activity saved.</p>}
+        </section>
+      )}
+      {stage === "sis-fs" && !!row.connectionRequirementByStudy?.length && (
+        <section>
+          <h3>Grid connection requirements</h3>
+          <ul>
+            {row.connectionRequirementByStudy.map(requirement => (
+              <li key={requirement.id}>
+                <strong>{[requirement.component?.project?.name, requirement.component?.name].filter(Boolean).join(" / ") || "Connection requirement"}</strong>
+                <p>{string(requirement, "detailsOfGridConnectionRequirements")}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Details>
+  );
+}
+
+export function TdpProjectList() {
+  const [params, setParams] = useSearchParams();
+  const components = params.get("view") === "components" && !params.has("record");
+  return (
+    <section>
+      <header className="work-heading"><h1>TDP Project List</h1></header>
+      <div className="queue-tabs" role="group" aria-label="TDP project view">
+        <Button aria-pressed={!components} onClick={() => { if (components) setParams({}); }}>
+          Mother Projects
+        </Button>
+        <Button aria-pressed={components} onClick={() => { if (!components) setParams({ view: "components" }); }}>
+          Project Components
+        </Button>
+      </div>
+      {components ? <TdpComponents /> : <WorkQueue tdpOnly />}
+    </section>
+  );
+}
+
+function TdpComponents() {
+  const user = useOutletContext<User>();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [region, setRegion] = useState("");
+  const [ercStatus, setErcStatus] = useState("");
+  const [editing, setEditing] = useState<QueueRow | null>(null);
+  const [saved, setSaved] = useState(false);
+  const query = useQuery({
+    queryKey: ["work-queue", user.id, "component"],
+    queryFn: async ({ signal }) => {
+      const [records, fields] = await Promise.all([
+        allPages<QueueRow>("/work-queue/component", signal),
+        api<{ edit: Field[] }>("/work-queue/fields/tdp", { signal }),
+      ]);
+      return { records, fields: fields.edit };
+    },
+  });
+
+  const term = search.trim().toLowerCase();
+  const records = query.data?.records ?? [];
+  const regionOf = (row: QueueRow) => row.project?.gridArea?.trim() || "Unclassified";
+  const statusOfComponent = (row: QueueRow) => row.project?.ercStatus?.trim() || "Not recorded";
+  const options = (key: string, values: string[]) =>
+    [...new Set([...(query.data?.fields.find(field => field.key === key)?.choices ?? []), ...values])];
+  const regions = options("gridArea", records.map(regionOf));
+  const statuses = options("ercStatus", records.map(statusOfComponent));
+  const candidates = records.filter((row) =>
+    (!region || regionOf(row) === region) &&
+    (!term || [row.name, row.project?.name, ...componentPlants(row).map(plant => plant.name)]
+      .some(value => value?.toLowerCase().includes(term))),
+  );
+  const statusCounts = new Map<string, number>();
+  for (const row of candidates) {
+    const status = statusOfComponent(row);
+    statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
+  }
+  const rows = ercStatus ? candidates.filter(row => statusOfComponent(row) === ercStatus) : candidates;
+  function changeStatus(status: string) {
+    setErcStatus(status);
+    setPage(1);
+  }
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const current = Math.min(page, pages);
+  const percent = (value: unknown) => typeof value === "number" ? value + "%" : "—";
+
+  return (
+    <section className="queue">
+      {query.isSuccess && (
+        <section className="queue-counts" aria-label="ERC status counts">
+          <button type="button" aria-pressed={!ercStatus} onClick={() => changeStatus("")}>
+            <span>Total components</span><strong>{candidates.length}</strong>
+          </button>
+          {statuses.map(status => (
+            <button key={status} type="button" aria-pressed={ercStatus === status}
+              onClick={() => changeStatus(ercStatus === status ? "" : status)}>
+              <span>{status}</span><strong>{statusCounts.get(status) ?? 0}</strong>
+            </button>
+          ))}
+        </section>
+      )}
+      <div className="work-card">
+        <div className="directory-toolbar">
+          <label className="directory-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search TDP components"
+              placeholder="Search component, project or plant"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+        </div>
+        <div className="directory-filters" role="group" aria-label="TDP component filters">
+          <label className="directory-region">
+            Region
+            <select value={region} onChange={event => {
+              setRegion(event.target.value);
+              setPage(1);
+            }}>
+              <option value="">All regions</option>
+              {regions.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className="directory-region">
+            ERC Status
+            <select value={ercStatus} onChange={event => changeStatus(event.target.value)}>
+              <option value="">All statuses</option>
+              {statuses.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+        </div>
+        {saved && <p className="directory-notice" role="status">Component saved.</p>}
+        {query.isPending ? (
+          <p className="work-empty" role="status">Loading TDP components…</p>
+        ) : query.isError ? (
+          <div className="work-empty" role="alert">
+            Couldn’t load TDP components.
+            <Button onClick={() => void query.refetch()}>Try again</Button>
+          </div>
+        ) : rows.length ? (
+          <div className="work-scroll" role="region" aria-label="TDP project components" tabIndex={0}>
+            <table className="work-table">
+              <thead>
+                <tr>
+                  {["Component", "Mother project", "Region", "ERC status", "Linked power plants", "Preconstruction", "Construction", "Actions", "ETC"].map(label => (
+                    <th key={label} scope="col">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice((current - 1) * perPage, current * perPage).map(row => (
+                  <tr key={row.id}>
+                    <th scope="row">{row.name || "Unnamed component"}</th>
+                    <td>{row.project ? (
+                      <DetailLink className="work-record" to={"/tdp-projects?record=" + row.project.id}>
+                        {row.project.name || "Unnamed mother project"} <ArrowUpRight size={14} aria-hidden="true" />
+                      </DetailLink>
+                    ) : "Unassigned"}</td>
+                    <td>{regionOf(row)}</td>
+                    <td>{statusOfComponent(row)}</td>
+                    <td className="tdp-linked-plants">
+                      {uniquePlants(componentPlants(row)).map(plant => <TdpPlantLink key={plant.id} plant={plant} />)}
+                      {componentPlants(row).length === 0 && "—"}
+                    </td>
+                    <td>{percent(row.preconActivities)}</td>
+                    <td>{percent(row.constructionCompletion)}</td>
+                    <td><Button onClick={() => { setSaved(false); setEditing(row); }}>Edit</Button></td>
+                    <td className="work-date">{displayDate(string(row, "etc"))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="work-empty">{term || region || ercStatus ? "No matching components." : "No TDP components recorded."}</p>
+        )}
+        {pages > 1 && (
+          <div className="work-pager">
+            <span>Page {current} of {pages}</span>
+            <Button disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</Button>
+            <Button disabled={current === pages} onClick={() => setPage(current + 1)}>Next</Button>
+          </div>
+        )}
+      </div>
+      {editing && (
+        <QueueEditor
+          state={{ stage: "component", row: editing }}
+          user={user}
+          close={() => setEditing(null)}
+          onSaved={() => { setEditing(null); setSaved(true); }}
+        />
       )}
     </section>
   );

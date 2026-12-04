@@ -1,13 +1,25 @@
-import { lazy, Suspense, useState } from "react";
+import { DetailLink } from "./detail-links";
+import { lazy, Suspense, useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOutletContext } from "react-router-dom";
-import { Dialog } from "radix-ui";
-import { ArrowLeftRight, Building2, CalendarClock, Check, CircleAlert, X } from "lucide-react";
+import { PlantPreview } from "./plant-directory";
+import {
+  ArrowLeftRight,
+  Building2,
+  CalendarClock,
+  Check,
+  CircleAlert,
+  Search,
+} from "lucide-react";
+import {
+  PlantFilters,
+  plantFilterQuery,
+  type PlantFilterValues,
+} from "./components/plant-filters";
 
 import {
   api,
   loadTimeline,
-  type Plant,
   type Readiness,
   type Summary,
   type User,
@@ -28,6 +40,9 @@ import { Button } from "./components/ui/button";
 const ComponentGapChart = lazy(
   () => import("./components/component-gap-chart"),
 );
+const PlantCapacityChart = lazy(
+  () => import("./components/plant-capacity-chart"),
+);
 
 const cards = [
   {
@@ -37,6 +52,14 @@ const cards = [
     icon: Building2,
     tone: "blue",
     filter: "all",
+  },
+  {
+    key: "fullyGridReadyPlants",
+    label: "Fully Grid Ready",
+    detail: "Can Collect Immediately",
+    icon: Check,
+    tone: "green",
+    filter: "fully-grid-ready",
   },
   {
     key: "alignedPlants",
@@ -57,7 +80,7 @@ const cards = [
   {
     key: "interimCoveredPlants",
     label: "Interim Cover",
-    detail: "Temporary coverage in place",
+    detail: "Completed interim connection request",
     icon: ArrowLeftRight,
     tone: "amber",
     filter: "interim",
@@ -85,7 +108,10 @@ function LoadError({
     </div>
   );
 }
-const markerAlt = { cod: "DOE Target COD", etc: "TPDC ETC" } as const;
+const markerAlt = { cod: "Latest COD", etc: "TPDC ETC" } as const;
+const capacityFormat = new Intl.NumberFormat("en-PH", {
+  maximumFractionDigits: 10,
+});
 
 function ReadinessTimeline({
   rows,
@@ -109,21 +135,23 @@ function ReadinessTimeline({
         className="timeline-table"
         style={{
           minWidth:
-            490 +
+            750 +
             Math.max(410, length * (length > 72 ? 8 : length > 30 ? 14 : 26)),
         }}
       >
         <colgroup>
           <col className="plant-col" />
           <col className="date-col" />
+          <col className="grid-requirements-col" />
           <col className="date-col" />
           <col />
         </colgroup>
         <thead>
           <tr>
             <th scope="col">Power plant</th>
-            <th scope="col">DOE COD</th>
-            <th scope="col">Latest TPDC ETC</th>
+            <th scope="col">Latest COD</th>
+            <th scope="col">Primary Grid Requirements</th>
+            <th scope="col">TPDC ETC</th>
             <th scope="col" aria-label="Timeline months">
               <div className="axis">
                 {ticks.map(
@@ -154,16 +182,23 @@ function ReadinessTimeline({
               range,
             );
             const mismatched = gap !== null && gap > 0;
-            const drawInterval = mismatched || !incomplete ? interval : null;
+            const interim = row.hasInterimCoverage;
+            const drawInterval = interim || mismatched || !incomplete ? interval : null;
+            const intervalTone = interim ? "interim" : mismatched ? "mismatch" : "aligned";
             const label =
               gap === null || (incomplete && !mismatched)
                 ? "Insufficient schedule data"
                 : gap === 0
                   ? "Same month"
                   : `${Math.abs(gap)}-month ${mismatched ? "gap" : "lead"}`;
-            const componentCount = group.filter(
-              (item) => item.componentId,
-            ).length;
+            const metadata = [
+              row.company,
+              row.ratedCapacityMw == null
+                ? null
+                : capacityFormat.format(row.ratedCapacityMw) + " MW",
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <tr key={row.plantId}>
                 <th scope="row">
@@ -173,13 +208,7 @@ function ReadinessTimeline({
                   >
                     {row.plantName || "Unnamed plant"}
                   </button>
-                  <small>
-                    {componentCount === 0
-                      ? "No linked components"
-                      : componentCount === 1
-                        ? group[0].componentName || "Unnamed component"
-                        : `${componentCount} linked components`}
-                  </small>
+                  {metadata && <small>{metadata}</small>}
                   {row.hasInterimCoverage && (
                     <small className="interim-label">
                       <i />
@@ -187,8 +216,44 @@ function ReadinessTimeline({
                     </small>
                   )}
                 </th>
-                <td className="cod-date">{monthLabel(row.doeTargetCod)}</td>
-                <td className="etc-date">{monthLabel(latest)}</td>
+                <td className="cod-date">{monthLabel(row.effectiveCod)}</td>
+                <td colSpan={2} className="timeline-grid-requirements">
+                  <div className="timeline-requirement-pairs">
+                    {row.gridRequirementSchedules?.length ? (
+                      row.gridRequirementSchedules.map(({ requirement, etc }) => (
+                        <div className="timeline-requirement-pair" key={JSON.stringify([requirement, etc])}>
+                          <span>{requirement}</span>
+                          <span className="etc-date">{monthLabel(etc)}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="timeline-requirement-pair">
+                        <span className="missing-text">&mdash;</span>
+                        <span className="etc-date">{row.interimProjects?.length ? monthLabel(null) : monthLabel(latest)}</span>
+                      </div>
+                    )}
+                    {row.interimProjects?.map(project => (
+                      <div className="timeline-requirement-pair" key={project.memoId}>
+                        <div className="timeline-interim-projects">
+                          <strong>Interim project details</strong>
+                          <div>
+                            <DetailLink to={"/activities?" + new URLSearchParams({ tab: "memos", record: project.memoId })}>
+                              {project.title || "Open interim memo"}
+                            </DetailLink>
+                          </div>
+                          {project.details && <div>{project.details}</div>}
+                          {project.documentUrl && (
+                            <div><a href={project.documentUrl} target="_blank" rel="noopener noreferrer">Open memo copy</a></div>
+                          )}
+                        </div>
+                        <span className="etc-date">
+                          {monthLabel(project.etc)}
+                          {project.etc && <small className="etc-source">Interim memo</small>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </td>
                 <td>
                   <div
                     className="plot"
@@ -197,14 +262,12 @@ function ReadinessTimeline({
                     <span className="track" />
                     {drawInterval && (
                       <span
-                        className={
-                          "interval " + (mismatched ? "mismatch" : "aligned")
-                        }
+                        className={"interval " + intervalTone}
                         style={{
                           left: drawInterval.left + "%",
                           width: drawInterval.width + "%",
                         }}
-                        title={label}
+                        title={interim ? "Interim cover · " + label : label}
                       />
                     )}
                     {completions.map(({ date, components }) => {
@@ -230,10 +293,10 @@ function ReadinessTimeline({
                       <span
                         tabIndex={0}
                         aria-label={
-                          markerAlt.cod + " " + monthLabel(row.doeTargetCod)
+                          markerAlt.cod + " " + monthLabel(row.effectiveCod)
                         }
                         title={
-                          markerAlt.cod + " " + monthLabel(row.doeTargetCod)
+                          markerAlt.cod + " " + monthLabel(row.effectiveCod)
                         }
                         className="marker cod"
                         style={{ left: cod + "%" }}
@@ -263,25 +326,11 @@ function ReadinessTimeline({
     </div>
   );
 }
-function PlantDetailsPanel({
-  id,
-  user,
-  onClose,
-}: {
-  id: string | null;
-  user: User;
-  onClose: () => void;
-}) {
-  const plant = useQuery({
-    queryKey: ["plant", user.id, id],
-    queryFn: ({ signal }) => api<Plant>("/plants/" + id, { signal }),
-    enabled: Boolean(id),
-  });
+function TransmissionSchedule({ id, user }: { id: string; user: User }) {
   const schedule = useQuery({
     queryKey: ["plant-readiness", user.id, id],
     queryFn: ({ signal }) =>
       api<Readiness[]>("/dashboard/plant/" + id, { signal }),
-    enabled: Boolean(id),
   });
   const chart = (schedule.data ?? [])
     .filter((row) => row.monthGap !== null)
@@ -290,97 +339,59 @@ function PlantDetailsPanel({
       months: row.monthGap,
     }));
   return (
-    <Dialog.Root
-      open={id !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
-        <Dialog.Content
-          className="details"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            document.querySelector<HTMLElement>("[data-last-plant]")?.focus();
-          }}
+    <section aria-label="Transmission schedule">
+      <h3>Transmission schedule</h3>
+      {schedule.isPending && <p role="status">Loading transmission schedule...</p>}
+      {schedule.isError && (
+        <LoadError retry={() => void schedule.refetch()}>Could not load the component schedule.</LoadError>
+      )}
+      {schedule.data?.map((row) => (
+        <section
+          className="component-detail"
+          key={row.componentId ?? "unlinked"}
         >
-          <Dialog.Close asChild>
-            <Button className="close" aria-label="Close plant details">
-              <X size={20} />
-            </Button>
-          </Dialog.Close>
-          <Dialog.Title>{plant.data?.name || "Plant details"}</Dialog.Title>
-          <Dialog.Description>
-            Project information and transmission readiness.
-          </Dialog.Description>
-          {(plant.isPending || schedule.isPending) && (
-            <p role="status">Loading plant details…</p>
-          )}
-          {plant.isError && (
-            <LoadError retry={() => void plant.refetch()}>
-              Could not load plant details.
-            </LoadError>
-          )}
-          {schedule.isError && (
-            <LoadError retry={() => void schedule.refetch()}>
-              Could not load the component schedule.
-            </LoadError>
-          )}
-          {plant.data && (
-            <dl className="details-fields">
-              <div>
-                <dt>Company</dt>
-                <dd>{plant.data.company || "Unavailable"}</dd>
-              </div>
-              <div>
-                <dt>Status</dt>
-                <dd>{plant.data.plantStatus || "Unavailable"}</dd>
-              </div>
-            </dl>
-          )}
-          {schedule.data?.map((row) => (
-            <section
-              className="component-detail"
-              key={row.componentId ?? "unlinked"}
-            >
-              <h3>{row.componentName || "Transmission schedule"}</h3>
-              <p>
-                DOE COD {monthLabel(row.doeTargetCod)} · TPDC ETC{" "}
-                {monthLabel(row.tpdcEtc)}
-              </p>
-              <p>
-                {row.scheduleStatus === "INSUFFICIENT_DATA"
-                  ? "Insufficient schedule data"
-                  : row.scheduleStatus === "MISMATCHED"
-                    ? "Mismatched"
-                    : "Aligned"}
-                {row.hasInterimCoverage ? " · Interim cover" : ""}
-              </p>
-            </section>
-          ))}
-          {chart.length > 1 && (
-            <Suspense fallback={<p role="status">Loading chart…</p>}>
-              <ComponentGapChart data={chart} />
-            </Suspense>
-          )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <h4>{row.componentName || "Grid connection"}</h4>
+          <p>
+            Latest COD {monthLabel(row.effectiveCod)} · TPDC ETC{" "}
+            {monthLabel(row.tpdcEtc)}
+          </p>
+          <p>
+            {row.hasInterimCoverage
+              ? "Interim cover"
+              : row.scheduleStatus === "INSUFFICIENT_DATA"
+              ? "Insufficient schedule data"
+              : row.scheduleStatus === "MISMATCHED"
+                ? "Mismatched"
+                : "Aligned"}
+          </p>
+        </section>
+      ))}
+      {chart.length > 1 && (
+        <Suspense fallback={<p role="status">Loading chart…</p>}>
+          <ComponentGapChart data={chart} />
+        </Suspense>
+      )}
+    </section>
   );
 }
 export function Overview() {
   const user = useOutletContext<User>();
   const [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(1);
+  const [plantFilters, setPlantFilters] = useState<PlantFilterValues>({});
+  const [search, setSearch] = useState("");
+  const term = useDeferredValue(search.trim());
+  const query = plantFilterQuery(plantFilters, term);
+  const querySuffix = query ? "?" + query : "";
   const [plantId, setPlantId] = useState<string | null>(null);
   const summary = useQuery({
-    queryKey: ["summary", user.id],
-    queryFn: ({ signal }) => api<Summary>("/dashboard/summary", { signal }),
+    queryKey: ["summary", user.id, query],
+    queryFn: ({ signal }) =>
+      api<Summary>("/dashboard/summary" + querySuffix, { signal }),
   });
   const timeline = useQuery({
-    queryKey: ["timeline", user.id],
-    queryFn: ({ signal }) => loadTimeline(signal),
+    queryKey: ["timeline", user.id, query],
+    queryFn: ({ signal }) => loadTimeline(signal, query),
   });
   const rows = groupFilter(timeline.data ?? [], filter);
   const groups = groupPlants(rows);
@@ -396,62 +407,123 @@ export function Overview() {
     setPage(1);
   }
   return (
-    <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Project Performance / Overview</p>
-          <h1>Power Plant Monitoring Dashboard</h1>
+    <div className="overview-page">
+      <div className="overview-controls">
+        <div className="overview-plant-filters">
+          <PlantFilters
+            userId={user.id}
+            filters={plantFilters}
+            onChange={(next) => {
+              setPlantFilters(next);
+              setPage(1);
+            }}
+          />
+          <label className="directory-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search plants"
+              placeholder="Search plant or developer"
+              value={search}
+              maxLength={100}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
         </div>
-      </header>
-      {summary.isError && (
-        <LoadError retry={() => void summary.refetch()}>
-          Could not load readiness counts.
-        </LoadError>
-      )}
-      <section
-        className="kpis"
-        aria-label="Readiness indicators"
-        aria-busy={summary.isPending}
-      >
-        {cards.map(
-          ({ key, label, detail, icon: Icon, tone, filter: value }) => (
-            <button
-              key={key}
-              className={"kpi " + tone}
-              type="button"
-              aria-pressed={filter === value}
-              disabled={!timeline.data}
-              onClick={() => changeFilter(filter === value ? "all" : value)}
-            >
-              <span className="kpi-content">
-                <span className="kpi-icon">
-                  <Icon size={19} aria-hidden="true" />
-                </span>
-                <span>
-                  <span className="kpi-label">{label}</span>
-                  {summary.isPending ? (
-                    <span className="skeleton count" />
-                  ) : (
-                    <strong>{summary.data?.[key] ?? "—"}</strong>
-                  )}
-                </span>
-              </span>
-              <span className="kpi-foot">{detail}</span>
-            </button>
-          ),
+        {summary.isError && (
+          <LoadError retry={() => void summary.refetch()}>
+            Could not load readiness counts.
+          </LoadError>
         )}
-      </section>
-      <section className="timeline-panel" aria-labelledby="timeline-title">
+        <div className="overview-summary-grid">
+          <section
+            className="kpis"
+            aria-label="Readiness indicators"
+            aria-busy={summary.isPending}
+          >
+            {cards.map(
+              ({ key, label, detail, icon: Icon, tone, filter: value }) => (
+                <button
+                  key={key}
+                  className={"kpi " + tone}
+                  type="button"
+                  aria-pressed={filter === value}
+                  disabled={!timeline.data}
+                  onClick={() => changeFilter(filter === value ? "all" : value)}
+                >
+                  <span className="kpi-content">
+                    <span className="kpi-icon">
+                      <Icon size={19} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <span className="kpi-label">{label}</span>
+                      {summary.isPending ? (
+                        <span className="skeleton count" />
+                      ) : (
+                        <strong>{summary.data?.[key] ?? "—"}</strong>
+                      )}
+                    </span>
+                  </span>
+                  <span className="kpi-foot">
+                    {key === "monitoredPlants"
+                      ? summary.data?.totalRatedCapacityMw == null
+                        ? "— MW"
+                        : summary.data.totalRatedCapacityMw.toLocaleString(
+                            "en-PH",
+                            { maximumFractionDigits: 6 },
+                          ) + " MW"
+                      : detail}
+                  </span>
+                </button>
+              ),
+            )}
+          </section>
+          <section
+            className="overview-capacity"
+            aria-labelledby="overview-capacity-title"
+            aria-busy={summary.isPending}
+          >
+            <h2 id="overview-capacity-title">Rated capacity by plant type</h2>
+            {summary.isPending ? (
+              <p className="empty" role="status">
+                Loading rated capacity…
+              </p>
+            ) : (
+              summary.data && (
+                <Suspense
+                  fallback={
+                    <p className="empty" role="status">
+                      Loading chart…
+                    </p>
+                  }
+                >
+                  <PlantCapacityChart
+                    data={summary.data.capacityByPlantType ?? []}
+                  />
+                </Suspense>
+              )
+            )}
+          </section>
+        </div>
+      </div>
+      <section
+        className="timeline-panel"
+        aria-labelledby="timeline-title"
+        tabIndex={0}
+      >
         <div className="timeline-heading">
           <h2 id="timeline-title">
             Generation–Transmission Readiness Timeline
           </h2>
-          <p>Target COD (As Per DOE) vs TPDC ETC • monthly comparison</p>
+          <p>Latest COD vs TPDC ETC • monthly comparison</p>
         </div>
         <div className="legend">
           <span>
             <img src="/cod-legend.svg" alt="" />
-            DOE Target COD
+            Latest COD
           </span>
           <span>
             <i className="legend-etc" />
@@ -499,9 +571,9 @@ export function Overview() {
               range={range}
               onPlant={(id) => {
                 document
-                  .querySelector("[data-last-plant]")
-                  ?.removeAttribute("data-last-plant");
-                document.activeElement?.setAttribute("data-last-plant", "");
+                  .querySelector("[data-plant-focus]")
+                  ?.removeAttribute("data-plant-focus");
+                document.activeElement?.setAttribute("data-plant-focus", "");
                 setPlantId(id);
               }}
             />
@@ -533,7 +605,7 @@ export function Overview() {
           </>
         ) : (
           <p className="empty">
-            {filter === "all"
+            {filter === "all" && !query
               ? "No power plants are available in the directory."
               : "No plants match this readiness filter."}
           </p>
@@ -548,11 +620,11 @@ export function Overview() {
           </p>
         )}
       </section>
-      <PlantDetailsPanel
-        id={plantId}
-        user={user}
-        onClose={() => setPlantId(null)}
-      />
-    </>
+      {plantId && (
+        <PlantPreview key={plantId} id={plantId} user={user} close={() => setPlantId(null)}>
+          <TransmissionSchedule id={plantId} user={user} />
+        </PlantPreview>
+      )}
+    </div>
   );
 }

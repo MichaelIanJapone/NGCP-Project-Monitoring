@@ -1,5 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from "react";
-import { divIcon, geoJSON, latLng, latLngBounds, map, marker } from "leaflet";
+import {
+  divIcon,
+  geoJSON,
+  latLng,
+  latLngBounds,
+  map,
+  marker,
+  point,
+} from "leaflet";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import { setWorkerUrl } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
@@ -14,6 +22,8 @@ type Point = [number, number];
 export type MapPlant = {
   id: string;
   name: string | null;
+  ratedMwacCapacityAsPerDoeFile: number | null;
+  type: { plantType: string | null } | null;
   locations: {
     target: { municipality: string | null; province: string | null };
   }[];
@@ -21,6 +31,19 @@ export type MapPlant = {
     owner: { plantSLocationLattitude: string; plantSLocationLongitude: string };
   }[];
 };
+
+const typeColors: Record<string, string> = {
+  solar: "#e85860", "floating solar": "#36afa6", wind: "#8db624",
+  "offshore wind": "#ecc945", hydro: "#318fca", coal: "#4a5668",
+  "stand alone bess": "#9170d0", iress: "#c45599", "natural gas": "#e38a40",
+  oil: "#855c41", biomass: "#348344", geothermal: "#b84566",
+};
+const capacityFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 6 });
+const plantType = (plant: MapPlant) => plant.type?.plantType?.trim() || "Unclassified";
+const plantColor = (type: string) => typeColors[type.toLowerCase()] ?? "#687a88";
+const circleSize = (mw: number | null) => mw != null && mw > 0
+  ? Math.round(Math.min(42, 12 + Math.sqrt(mw) * 0.9))
+  : 12;
 
 // Locality reference points for matched locations in the Access import.
 const localities = new Map<string, Point>([
@@ -98,9 +121,11 @@ function locate(plant: MapPlant) {
 export default function PlantMap({
   plants,
   openPlant,
+  focusResults = false,
 }: {
   plants: MapPlant[];
   openPlant: (id: string, trigger: HTMLElement) => void;
+  focusResults?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const openFromPin = useEffectEvent(openPlant);
@@ -133,12 +158,18 @@ export default function PlantMap({
     }
     return { groups, unmapped };
   }, [plants]);
+  const mappedTypes = useMemo(() => [...new Set(
+    [...groups.values()].flatMap(group => group.plants.map(plantType)),
+  )].sort((a, b) => a.localeCompare(b)), [groups]);
 
   useEffect(() => {
     if (!container.current) return;
     const instance = map(container.current, {
       scrollWheelZoom: false,
       maxZoom: 19,
+      maxBounds: country.pad(0.08),
+      maxBoundsViscosity: 1,
+      zoomSnap: 0.5,
     });
     instance.createPane("country-outline").style.zIndex = "150";
     // Public-domain Natural Earth 1:50m country geometry.
@@ -174,13 +205,24 @@ export default function PlantMap({
         plants.length === 1
           ? plants[0].name || "Unnamed plant"
           : `${locationLabel} · ${plants.length} plants`;
+      const circles = document.createElement("div");
+      circles.className = "plant-map-circles";
+      circles.style.gridTemplateColumns = `repeat(${Math.min(4, Math.ceil(Math.sqrt(plants.length)))}, max-content)`;
+      for (const plant of plants) {
+        const circle = document.createElement("i");
+        const size = circleSize(plant.ratedMwacCapacityAsPerDoeFile);
+        circle.style.width = circle.style.height = `${size}px`;
+        circle.style.setProperty("--pin-color", plantColor(plantType(plant)));
+        circles.append(circle);
+      }
       const pin = marker(point, {
         title: label,
         alt: label,
         icon: divIcon({
           className: "plant-map-pin" + (approximate ? " approximate" : ""),
-          html: String(plants.length),
-          iconSize: [28, 28],
+          html: circles,
+          iconSize: [0, 0],
+          popupAnchor: [0, -14],
         }),
       });
       pin.on("add", () => pin.getElement()?.setAttribute("aria-label", label));
@@ -188,7 +230,9 @@ export default function PlantMap({
       for (const plant of plants) {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = plant.name || "Unnamed plant";
+        const mw = plant.ratedMwacCapacityAsPerDoeFile;
+        const capacity = mw == null ? "Capacity unavailable" : capacityFormat.format(mw) + " MWac";
+        button.textContent = `${plant.name || "Unnamed plant"} · ${plantType(plant)} · ${capacity}`;
         button.addEventListener("click", () => {
           const trigger = pin.getElement();
           instance.closePopup();
@@ -197,8 +241,12 @@ export default function PlantMap({
         popup.append(button);
       }
     }
-    instance.fitBounds(bounds.isValid() ? bounds : country, {
-      padding: [38, 38],
+    const fitPadding: Point = [38, 38];
+    const countryZoom = () =>
+      instance.getBoundsZoom(country, false, point(76, 76));
+    instance.setMinZoom(countryZoom());
+    instance.fitBounds(focusResults && bounds.isValid() ? bounds : country, {
+      padding: fitPadding,
       maxZoom: 11,
     });
     const webgl = document.createElement("canvas").getContext("webgl2");
@@ -213,13 +261,19 @@ export default function PlantMap({
         layer.style.visibility = "";
       });
     }
-    const observer = new ResizeObserver(() => instance.invalidateSize());
+    const observer = new ResizeObserver(() => {
+      const atCountryZoom = instance.getZoom() === instance.getMinZoom();
+      instance.invalidateSize();
+      instance.setMinZoom(countryZoom());
+      if (atCountryZoom)
+        instance.fitBounds(country, { padding: fitPadding, animate: false });
+    });
     observer.observe(container.current);
     return () => {
       observer.disconnect();
       instance.remove();
     };
-  }, [groups]);
+  }, [groups, focusResults]);
 
   return (
     <section className="plant-map" aria-label="Plant locations">
@@ -228,17 +282,30 @@ export default function PlantMap({
           {plants.length - unmapped.length} of {plants.length} plants mapped
         </strong>
         <span>
-          <i /> Recorded coordinates
+          <i className="recorded" /> Recorded coordinates
         </span>
         <span>
           <i className="approximate" /> Approximate province or locality
         </span>
       </div>
-      <div
-        className="plant-map-canvas"
-        ref={container}
-        aria-label="Interactive map of plant locations"
-      />
+      <div className="plant-map-frame">
+        <div
+          className="plant-map-canvas"
+          ref={container}
+          aria-label="Interactive map of plant locations"
+        />
+        {mappedTypes.length > 0 && (
+          <details className="plant-map-legend" open>
+            <summary>Plant types</summary>
+            <ul>
+              {mappedTypes.map(type => (
+                <li key={type}><i style={{ backgroundColor: plantColor(type) }} />{type}</li>
+              ))}
+            </ul>
+            <p>Larger circles show higher rated MWac.</p>
+          </details>
+        )}
+      </div>
       {!!unmapped.length && (
         <details>
           <summary>

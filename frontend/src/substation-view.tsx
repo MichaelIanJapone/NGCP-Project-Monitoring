@@ -1,6 +1,7 @@
+import { DetailLink } from "./detail-links";
 import { useDeferredValue, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useOutletContext } from "react-router-dom";
+import { useOutletContext } from "react-router-dom";
 import { Dialog } from "radix-ui";
 import { Search, X, Zap } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -140,11 +141,14 @@ function SubstationDetails({
               <ul>
                 {records.data.map((record) => (
                   <li key={record.id}>
-                    <strong>
+                    <DetailLink className="work-record" to={"/activities?" + new URLSearchParams({
+                      tab: record.cotaStatus ? "cota" : "pass",
+                      record: record.id,
+                    })}>
                       {record.number == null
                         ? "OTCA application"
                         : "OTCA " + record.number}
-                    </strong>
+                    </DetailLink>
                     <p>
                       {record.cotaStatus ||
                         record.status ||
@@ -152,9 +156,9 @@ function SubstationDetails({
                     </p>
                     {record.plants.map(({ target }) => (
                       <p key={target.id}>
-                        <Link to={"/power-plants?plant=" + target.id}>
+                        <DetailLink to={"/power-plants?plant=" + target.id}>
                           {target.name || "Unnamed plant"}
-                        </Link>
+                        </DetailLink>
                       </p>
                     ))}
                   </li>

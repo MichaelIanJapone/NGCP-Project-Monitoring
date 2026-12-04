@@ -495,6 +495,7 @@ model ActivityEvent {
   memo       Memo?    @relation(fields: [memoId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   kind       String
   occurredAt DateTime
+  changes    Json?
   createdAt  DateTime @default(now())
 
   @@index([otcaId, occurredAt])

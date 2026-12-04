@@ -5,6 +5,8 @@ import { audit, db, transaction, type Database } from './db.js';
 import { fail, page, param } from './http.js';
 import { actor, type Actor } from './security.js';
 import { engineerScope } from './scope.js';
+import { activityChanges } from './activity-changes.js';
+import { stageFields } from './work-queue-fields.js';
 
 export const activityRecords = Router();
 const kinds = ['otca', 'sis-fs', 'memos'] as const;
@@ -62,8 +64,11 @@ for (const kind of kinds) {
       else if (kind === 'sis-fs') await tx.study.update({ where, data: studyInput.parse(req.body) });
       else await tx.memo.update({ where, data: memoInput.parse(req.body) });
       const previous = Object.fromEntries(keys.map(key => [key, (before as Record<string, unknown>)[key]]));
-      await tx.activityEvent.create({
-        data: { [routes[kind]]: identifier, actorId: user.id, kind: 'MILESTONE_UPDATED', occurredAt: new Date() },
+      const fields = (kind === 'otca' ? [...stageFields.pass, ...stageFields.cota] : stageFields[kind])
+        .filter(field => keys.includes(field.key));
+      const changes = activityChanges(previous, input, fields);
+      if (changes.length) await tx.activityEvent.create({
+        data: { [routes[kind]]: identifier, actorId: user.id, kind: 'MILESTONE_UPDATED', occurredAt: new Date(), changes },
       });
       await audit(tx, 'ACTIVITY_UPDATED', user.id, identifier, JSON.parse(JSON.stringify({ kind, previous, changes: input })) as Prisma.InputJsonValue);
     });

@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { entry, type Row } from "./activities";
+import { Details, entry, type Row } from "./activities";
 import { Button } from "./components/ui/button";
 import {
   activityClock,
@@ -23,10 +22,21 @@ const counts = [
   { key: "open", label: "Open assignments" },
   { key: "soon", label: "Due soon" },
   { key: "overdue", label: "Overdue" },
-  { key: "review", label: "Waiting for review or approval" },
+  { key: "review", label: "Under review" },
+  { key: "approval", label: "Pending approval" },
+  { key: "closed", label: "Completed or closed" },
 ] as const;
 type Filter = (typeof counts)[number]["key"];
 const pageSize = 8;
+const lanes = [
+  { key: "queued", label: "Queued" },
+  { key: "progress", label: "In progress" },
+  { key: "review", label: "Under review" },
+  { key: "approval", label: "Pending approval" },
+  { key: "closed", label: "Completed / closed" },
+] as const;
+type Lane = (typeof lanes)[number]["key"];
+const QueueEditor = lazy(() => import("./work-queue").then(({ QueueEditor }) => ({ default: QueueEditor })));
 const dateFormat = new Intl.DateTimeFormat("en-PH", {
   day: "numeric",
   month: "short",
@@ -43,17 +53,16 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
     stage === "pass" || stage === "cota" ? "otca" : stage,
   );
   const status = (stage === "pass" ? row.status : item.status)?.trim() ?? "";
-  if (
+  const finished = Boolean(
     closed.test(status) ||
     (stage !== "pass" && item.release && item.release.slice(0, 10) <= today)
-  )
-    return null;
+  );
   const clock = activityClock(
     item.kind,
     item.start,
     item.release,
     today,
-    false,
+    finished,
     item.stop,
     item.resume,
   );
@@ -62,9 +71,10 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
       ? dateField(row, "activePassDeadline")
       : dueFrom(item.start, clock.limit, item.stop, item.resume, today);
   const deadline =
-    stage === "pass" ? recordedDeadline(due, today, false) : clock;
-  const review = /^(under review|pending approval)$/i.test(status);
-  const approval = /^pending approval$/i.test(status);
+    stage === "pass" ? recordedDeadline(due, today, finished) : clock;
+  const paused = !finished && deadline.label === "Paused";
+  const review = !finished && !paused && /^under review$/i.test(status);
+  const approval = !finished && !paused && /^pending approval$/i.test(status);
   const reviewDate =
     stage === "pass"
       ? null
@@ -83,15 +93,19 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
                 : "dateSubmissionForReview",
         );
   const flags = {
-    open: true,
-    soon: deadline.label === "Due soon" || deadline.label === "Due today",
-    overdue: deadline.label === "Overdue",
+    open: !finished,
+    soon: !finished && (deadline.label === "Due soon" || deadline.label === "Due today"),
+    overdue: !finished && deadline.label === "Overdue",
     review,
+    approval,
+    closed: finished,
   };
-  const paused = deadline.label === "Paused";
-  const next = paused
+  const start = stage === "pass" ? dateField(row, "applicationDate") : item.start;
+  const queued = /^queued\b/i.test(status) || (start ? start.slice(0, 10) > today : !/^ongoing\b/i.test(status));
+  const lane: Lane = finished ? "closed" : paused ? "progress" : review ? "review" : approval ? "approval" : queued ? "queued" : "progress";
+  const next = finished ? null : paused
     ? "Resume when ready"
-    : review
+    : review || approval
       ? approval
         ? "Approve submission"
         : "Review submission"
@@ -111,70 +125,94 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
     status,
     due,
     deadline,
+    limit: stage === "pass" ? null : clock.limit,
     flags,
+    lane,
     paused,
+    elapsed: stage === "pass" ? elapsedDays(start, finished ? null : today) : clock.days,
     next,
-    waitingDays: review ? elapsedDays(reviewDate, today) : null,
+    waitingDays: review || approval ? elapsedDays(reviewDate, today) : null,
   };
 }
 
 export function WorkloadAttention({
   user,
   today,
+  engineerId,
+  personnelId,
 }: {
   user: User;
   today: string;
+  engineerId?: string;
+  personnelId?: string;
 }) {
   const [filter, setFilter] = useState<Filter | null>(null);
   const [section, setSection] = useState("");
-  const [page, setPage] = useState(1);
+  const [visible, setVisible] = useState<Partial<Record<Lane, number>>>({});
+  const [selection, setSelection] = useState<{ id: string; stage: Stage; edit: boolean } | null>(null);
+  const params = new URLSearchParams();
+  if (section) params.set("section", section);
+  if (engineerId) params.set("engineerId", engineerId);
+  if (personnelId) params.set("personnelId", personnelId);
   const queue = useQuery({
-    queryKey: ["workload-attention", user.id, section],
+    queryKey: ["workload-attention", user.id, params.toString()],
     queryFn: ({ signal }) =>
       api<Queue>(
-        "/workload/attention" +
-          (section ? "?" + new URLSearchParams({ section }) : ""),
+        "/workload/attention" + (params.size ? "?" + params : ""),
         { signal },
       ),
     refetchInterval: 30_000,
   });
   const assignments = stages.flatMap(({ key, stage, label }) =>
-    (queue.data?.[key] ?? []).flatMap((row) => {
-      const item = assignment(row, stage, label, today);
-      return item ? [item] : [];
-    }),
+    (queue.data?.[key] ?? []).map(row => assignment(row, stage, label, today)),
   );
+  const selected = selection
+    ? assignments.find(row => row.item.id === selection.id && row.stage === selection.stage)
+    : undefined;
+  const editRecord = useQuery({
+    queryKey: ["work-queue", user.id, selection?.stage, selection?.id],
+    queryFn: async ({ signal }) => {
+      const records = await api<Row[]>(
+        "/work-queue/" + selection!.stage + "?" + new URLSearchParams({ record: selection!.id }),
+        { signal },
+      );
+      return records[0] ?? null;
+    },
+    enabled: Boolean(selection?.edit && selected && user.role === "ENGINEER"),
+  });
+  const selectedItem = selected && {
+    ...selected.item,
+    status: selected.status || null,
+    milestones: selected.stage === "pass" ? selected.item.milestones.slice(0, 2)
+      : selected.stage === "cota" ? selected.item.milestones.slice(2) : selected.item.milestones,
+  };
+  function openCard(trigger: HTMLElement, id: string, stage: Stage, edit = false) {
+    document.querySelector("[data-active-work]")?.removeAttribute("data-active-work");
+    trigger.setAttribute("data-active-work", "");
+    setSelection({ id, stage, edit });
+  }
   const rows = assignments.filter((row) =>
-    filter
-      ? row.flags[filter]
-      : row.flags.overdue || row.flags.soon || row.flags.review || row.paused,
+    !filter || row.flags[filter],
   );
   const urgency = (row: (typeof rows)[number]) =>
     row.flags.overdue
       ? 0
       : row.flags.soon
         ? 1
-        : row.flags.review
+        : row.flags.review || row.flags.approval
           ? 2
           : row.paused
             ? 3
             : 4;
   rows.sort(
     (a, b) =>
-      (filter === "review"
+      (filter === "review" || filter === "approval"
         ? (b.waitingDays ?? -1) - (a.waitingDays ?? -1)
         : urgency(a) - urgency(b)) ||
       (a.due ?? "9999").localeCompare(b.due ?? "9999") ||
       a.item.reference.localeCompare(b.item.reference) ||
       a.item.id.localeCompare(b.item.id),
   );
-  const currentPage = Math.min(
-    page,
-    Math.max(1, Math.ceil(rows.length / pageSize)),
-  );
-  const start = (currentPage - 1) * pageSize;
-  const heading =
-    counts.find((item) => item.key === filter)?.label ?? "Needs Attention";
   return (
     <section
       className="work-card workload-attention"
@@ -183,15 +221,15 @@ export function WorkloadAttention({
     >
       <div className="workload-section-heading">
         <h2>
-          {user.role === "ENGINEER" ? "My workload" : "Assignment overview"}
+          {user.role === "ENGINEER" ? "My workload" : engineerId || personnelId ? "Engineer workload dashboard" : "Assignment overview"}
         </h2>
-        {user.role === "MANAGER" && (
+        {user.role === "MANAGER" && !engineerId && !personnelId && (
           <select
             aria-label="Workload section"
             value={section}
             onChange={(event) => {
               setSection(event.target.value);
-              setPage(1);
+              setVisible({});
             }}
           >
             <option value="">All sections</option>
@@ -213,7 +251,7 @@ export function WorkloadAttention({
             disabled={!queue.data}
             onClick={() => {
               setFilter(filter === key ? null : key);
-              setPage(1);
+              setVisible({});
             }}
           >
             <span>{label}</span>
@@ -226,12 +264,12 @@ export function WorkloadAttention({
         ))}
       </div>
       <div className="workload-section-heading workload-attention-heading">
-        <h3>{heading}</h3>
+        <h3>Assignment board</h3>
         {filter && (
           <Button
             onClick={() => {
               setFilter(null);
-              setPage(1);
+              setVisible({});
             }}
           >
             Clear filter
@@ -247,96 +285,91 @@ export function WorkloadAttention({
           Couldn’t load workload counts.
           <Button onClick={() => void queue.refetch()}>Try again</Button>
         </div>
-      ) : !rows.length ? (
-        <p className="work-empty">
-          {filter
-            ? "No matching assignments."
-            : "No assignments need attention."}
-        </p>
       ) : (
-        <div className="workload-roster">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Assignment</th>
-                <th scope="col">Engineer</th>
-                <th scope="col">Status</th>
-                <th scope="col">Due date</th>
-                <th scope="col">Next action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(start, start + pageSize).map((row) => {
-                const { item, stage } = row;
-                const path =
-                  "/activities?" +
-                  new URLSearchParams({ tab: stage, record: item.id });
-                const plants = (item.plants ?? [])
-                  .map((link) => link.target.name)
-                  .filter(Boolean);
-                return (
-                  <tr key={stage + item.id}>
-                    <th scope="row">
-                      <Link className="work-record" to={path}>
-                        {item.reference}
-                      </Link>
-                      <small>{[row.label, ...plants].join(" · ")}</small>
-                    </th>
-                    <td>{item.engineer?.name || "Unassigned"}</td>
-                    <td>
-                      {row.status || "Open"}
-                      <small
-                        className={"workload-deadline " + row.deadline.tone}
-                      >
-                        {row.deadline.label}
-                      </small>
-                    </td>
-                    <td>
-                      {row.due ? dateFormat.format(new Date(row.due)) : "—"}
-                    </td>
-                    <td>
-                      {row.next}
-                      {row.waitingDays !== null && (
-                        <small>{row.waitingDays} days waiting</small>
-                      )}
-                      {user.role === "ENGINEER" && (
-                        <small>
-                          <Link
-                            to={path + "&edit=1"}
-                            aria-label={"Edit " + item.reference}
-                          >
-                            Edit
-                          </Link>
-                        </small>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="workload-board" role="region" aria-label="Assignment board" tabIndex={0}>
+          {lanes.map(({ key, label }) => {
+            const cards = rows.filter(row => row.lane === key);
+            const limit = visible[key] ?? pageSize;
+            return (
+              <section key={key} className="workload-lane" aria-labelledby={`workload-lane-${key}`}>
+                <header className="workload-lane-heading">
+                  <h4 id={`workload-lane-${key}`}>{label}</h4>
+                  <span>{cards.length}</span>
+                </header>
+                {cards.length ? (
+                  <ul className="workload-lane-cards">
+                    {cards.slice(0, limit).map(row => {
+                      const { item, stage } = row;
+                      const plants = (item.plants ?? []).map(link => link.target.name).filter(Boolean);
+                      return (
+                        <li key={stage + item.id} className="workload-task">
+                          <span className="workload-task-stage">{row.label}</span>
+                          <button type="button" className="work-record"
+                            onClick={event => openCard(event.currentTarget, item.id, stage)}>
+                            {item.reference}
+                          </button>
+                          {!!plants.length && <small>{plants.join(" · ")}</small>}
+                          {user.role !== "ENGINEER" && <small>{item.engineer?.name || "Unassigned"}</small>}
+                          <div className="workload-task-status">
+                            <span>{row.status || "Status unrecorded"}</span>
+                            {!row.flags.closed && (
+                              <span className={row.paused ? "workload-paused-badge" : "workload-deadline " + row.deadline.tone}>
+                                {row.deadline.label}
+                              </span>
+                            )}
+                          </div>
+                          <dl className="workload-task-metrics">
+                            <div><dt>Days elapsed</dt><dd>{row.elapsed ?? "—"}</dd></div>
+                            <div><dt>Due</dt><dd>{row.due ? dateFormat.format(new Date(row.due)) : "—"}</dd></div>
+                          </dl>
+                          {(row.next || user.role === "ENGINEER") && (
+                            <footer>
+                              {row.next && <small>{row.next}{row.waitingDays != null && ` · ${row.waitingDays} days waiting`}</small>}
+                              {user.role === "ENGINEER" && (
+                                <button type="button" className="workload-task-edit" aria-label={"Edit " + item.reference}
+                                  onClick={event => openCard(event.currentTarget, item.id, stage, true)}>Edit</button>
+                              )}
+                            </footer>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="workload-lane-empty">No assignments</p>}
+                {limit < cards.length && (
+                  <Button className="workload-lane-more" onClick={() => setVisible({ ...visible, [key]: limit + pageSize })}>
+                    Show more
+                  </Button>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
-      {rows.length > pageSize && (
-        <nav className="work-pager" aria-label="Attention pages">
-          <span>
-            {start + 1}–{Math.min(start + pageSize, rows.length)} of{" "}
-            {rows.length}
-          </span>
-          <Button
-            disabled={currentPage === 1}
-            onClick={() => setPage(currentPage - 1)}
-          >
-            Previous
-          </Button>
-          <Button
-            disabled={start + pageSize >= rows.length}
-            onClick={() => setPage(currentPage + 1)}
-          >
-            Next
-          </Button>
-        </nav>
-      )}
+      {selected && selectedItem && (selection?.edit && user.role === "ENGINEER" && editRecord.data ? (
+        <Suspense fallback={<p className="work-empty" role="status">Loading activity editor…</p>}>
+          <QueueEditor
+            state={{ stage: selected.stage, row: editRecord.data }}
+            user={user}
+            close={() => setSelection(null)}
+            onSaved={() => setSelection(current => current && { ...current, edit: false })}
+          />
+        </Suspense>
+      ) : (
+        <Details
+          key={selected.stage + selected.item.id}
+          row={selectedItem}
+          description={selected.label + " record"}
+          clock={{ ...selected.deadline, days: selected.elapsed, limit: selected.limit }}
+          close={() => setSelection(null)}
+        >
+          {selected.due && <section><h3>Due date</h3><p>{dateFormat.format(new Date(selected.due))}</p></section>}
+          {selection?.edit && editRecord.isPending && <p role="status">Loading activity editor…</p>}
+          {selection?.edit && (editRecord.isError || editRecord.data === null) && (
+            <p role="alert">Couldn’t load the activity for editing. <Button onClick={() => void editRecord.refetch()}>Try again</Button></p>
+          )}
+        </Details>
+      ))}
     </section>
   );
 }

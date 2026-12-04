@@ -9,6 +9,15 @@
   font-size: 1.05rem;
   font-weight: 700;
 }
+.workload-engineer-filter {
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  padding: 0;
+}
+.workload-engineer-filter select {
+  min-width: 0;
+  max-width: min(22rem, 65vw);
+}
 .workload-attention {
   margin-bottom: 1rem;
 }
@@ -46,13 +55,111 @@
   font-size: 0.92rem;
   font-weight: 700;
 }
-.workload-attention table small {
-  display: block;
-  margin-top: 0.2rem;
+.workload-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(13rem, 1fr));
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 0 1.1rem 1.1rem;
+}
+.workload-lane {
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--workspace-radius);
+  background: var(--surface-secondary);
+}
+.workload-lane-heading,
+.workload-task-status,
+.workload-task footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+.workload-lane-heading {
+  padding: 0.25rem 0.15rem 0.65rem;
+  font-size: 0.8rem;
+}
+.workload-lane-heading h4 {
+  font-weight: 700;
+}
+.workload-lane-heading span,
+.workload-task small,
+.workload-task-metrics dt,
+.workload-lane-empty {
   color: var(--muted);
 }
-.workload-attention table small.red {
+.workload-lane-cards {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workload-task {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.workload-task-stage {
+  color: var(--blue);
   font-weight: 700;
+}
+.workload-task-status,
+.workload-task-metrics,
+.workload-task footer,
+.workload-lane-empty {
+  font-size: 0.75rem;
+}
+.workload-task-status {
+  flex-wrap: wrap;
+}
+.workload-task-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  margin: 0;
+}
+.workload-task-metrics dd {
+  margin: 0;
+  font-weight: 650;
+}
+.workload-task footer {
+  border-top: 1px solid var(--line);
+  padding-top: 0.35rem;
+}
+.workload-task-edit {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.workload-deadline.red {
+  color: #bd3d48;
+}
+.workload-deadline.amber {
+  color: #94611b;
+}
+.workload-paused-badge {
+  padding: 0.1rem 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: #94611b;
+  font-weight: 650;
+}
+[data-theme="dark"] .workload-deadline.red {
+  color: #ff9ca4;
+}
+[data-theme="dark"] :is(.workload-deadline.amber, .workload-paused-badge) {
+  color: #efbc72;
+}
+.workload-lane-more {
+  width: 100%;
+  margin-top: 0.5rem;
 }
 .personnel-sections {
   display: flex;

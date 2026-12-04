@@ -18,7 +18,6 @@ type Options = {
   plantStatuses: string[];
   taskForceOptions: string[];
   doeStatuses: string[];
-  planningRiskStatuses: string[];
   groupImplementors: string[];
 };
 
@@ -30,7 +29,6 @@ export type ManualPlantInput = PlantInput & {
   includedInDoeTaskForce200Projects?: string;
   geaId?: string;
   doeStatus?: string;
-  planningRiskStatus?: string;
   connectionStatusId?: string;
   groupImplementor?: string;
 };
@@ -55,7 +53,6 @@ export function readPlantEntry(fields: FormData): ManualPlantInput {
     ),
     geaId: value("geaId"),
     doeStatus: value("doeStatus"),
-    planningRiskStatus: value("planningRiskStatus"),
     connectionStatusId: value("connectionStatusId"),
     groupImplementor: value("groupImplementor"),
   };
@@ -268,12 +265,6 @@ export function PlantEntryFields({
             initial={initial.doeStatus}
             label="DOE status"
             choices={options.doeStatuses}
-          />
-          <SelectField
-            name="planningRiskStatus"
-            initial={initial.planningRiskStatus}
-            label="Planning risk status"
-            choices={options.planningRiskStatuses}
           />
           <SelectField
             name="connectionStatusId"

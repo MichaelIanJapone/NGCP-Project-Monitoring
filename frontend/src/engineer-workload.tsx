@@ -1,11 +1,10 @@
+import { DetailLink } from "./detail-links";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { Dialog } from "radix-ui";
 import {
-  ArrowUpRight,
   Building2,
-  ClipboardList,
   Pencil,
   UserPlus,
   X,
@@ -401,19 +400,26 @@ export function EngineerWorkload() {
   const accessId = user.role === "MANAGER" ? params.get("personnel") : null;
   const selection = owner ? user.id : accessId || params.get("engineer");
   const source = accessId ? "personnel" : "engineers";
-  const [rosterPage, setRosterPage] = useState(1);
   const [projectPage, setProjectPage] = useState(1);
   const [edit, setEdit] = useState<string | null>(null);
   const [activity, setActivity] = useState<Entry | null>(null);
   const [notice, setNotice] = useState("");
   const [addingPersonnel, setAddingPersonnel] = useState(false);
   const roster = useQuery({
-    queryKey: ["engineer-roster", user.id, rosterPage],
-    queryFn: ({ signal }) =>
-      api<Engineer[]>(`/workload/roster?page=${rosterPage}&limit=20`, {
-        signal,
-      }),
-    enabled: !owner && !selection,
+    queryKey: ["engineer-roster", user.id],
+    queryFn: async ({ signal }) => {
+      const engineers: Engineer[] = [];
+      const limit = 100;
+      for (let page = 1; page <= 10000; page++) {
+        const batch = await api<Engineer[]>("/workload/roster?" + new URLSearchParams({
+          page: String(page), limit: String(limit),
+        }), { signal });
+        engineers.push(...batch);
+        if (batch.length < limit) break;
+      }
+      return engineers.sort((a, b) => a.name.localeCompare(b.name));
+    },
+    enabled: !owner,
   });
   const workload = useQuery({
     queryKey: ["workload-projects", user.id, source, selection, projectPage],
@@ -444,85 +450,49 @@ export function EngineerWorkload() {
           {notice}
         </p>
       )}
-      {(owner || !selection) && <WorkloadAttention user={user} today={today} />}
-      {!selection ? (
-        <div className="work-card">
-          <div className="workload-section-heading">
-            <h2>{teamLabel}</h2>
-            {user.role === "MANAGER" && (
-              <Button
-                className="primary"
-                onClick={() => setAddingPersonnel(true)}
-              >
-                <UserPlus size={16} aria-hidden="true" /> Add personnel
-              </Button>
-            )}
-          </div>
-          {roster.isPending ? (
-            <p className="work-empty" role="status">
-              Loading engineers…
-            </p>
-          ) : roster.isError ? (
-            <p className="work-empty" role="alert">
-              Couldn’t load engineers.{" "}
-              <Button onClick={() => void roster.refetch()}>Try again</Button>
-            </p>
-          ) : roster.data.length ? (
-            <div className="workload-roster">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Engineer</th>
-                    <th scope="col">Plant assignments</th>
-                    {user.role === "MANAGER" && (
-                      <th scope="col">Personnel activities</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {roster.data.map((item) => (
-                    <tr key={item.source + item.id}>
-                      <th scope="row">
-                        <Link
-                          className="work-record"
-                          to={
-                            (item.source === "access"
-                              ? "?personnel="
-                              : "?engineer=") + item.id
-                          }
-                          onClick={() => setProjectPage(1)}
-                        >
-                          {item.name}
-                          <ArrowUpRight size={14} aria-hidden="true" />
-                        </Link>
-                        {item.source === "access" && (
-                          <small className="workload-source">
-                            Personnel record
-                          </small>
-                        )}
-                      </th>
-                      <td>{item.activeAssignments ?? "—"}</td>
-                      {user.role === "MANAGER" && (
-                        <td>{item.activityCount ?? "—"}</td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="work-empty">
-              <ClipboardList aria-hidden="true" />
-              No engineers in this view.
-            </p>
+      {!owner && (
+        <div className="workload-section-heading workload-engineer-filter">
+          <label className="directory-region">
+            Engineer
+            <select
+              value={selection ? (accessId ? "personnel:" : "engineer:") + selection : ""}
+              disabled={roster.isPending}
+              onChange={event => {
+                const [source, id] = event.target.value.split(":");
+                setParams(id ? { [source]: id } : {});
+                setProjectPage(1);
+                setNotice("");
+              }}
+            >
+              <option value="">{roster.isPending ? "Loading engineers..." : teamLabel}</option>
+              {selection && !roster.data?.some(item => item.id === selection) && (
+                <option value={(accessId ? "personnel:" : "engineer:") + selection}>
+                  {workload.data?.engineer.name ?? "Selected engineer"}
+                </option>
+              )}
+              {roster.data?.map(item => (
+                <option key={item.source + item.id} value={(item.source === "access" ? "personnel:" : "engineer:") + item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {roster.isError && <Button onClick={() => void roster.refetch()}>Retry loading engineers</Button>}
+          {user.role === "MANAGER" && (
+            <Button className="primary" onClick={() => setAddingPersonnel(true)}>
+              <UserPlus size={16} aria-hidden="true" /> Add personnel
+            </Button>
           )}
-          <Pager
-            page={rosterPage}
-            more={roster.data?.length === 20}
-            change={setRosterPage}
-          />
         </div>
-      ) : (
+      )}
+      <WorkloadAttention
+        key={selection ?? "team"}
+        user={user}
+        today={today}
+        engineerId={!owner && !accessId ? selection ?? undefined : undefined}
+        personnelId={accessId ?? undefined}
+      />
+      {selection && (
         <>
           <div className="workload-section-heading">
             <div>
@@ -540,16 +510,6 @@ export function EngineerWorkload() {
                 </small>
               )}
             </div>
-            {!owner && (
-              <Button
-                onClick={() => {
-                  setParams({});
-                  setProjectPage(1);
-                }}
-              >
-                Back to engineers
-              </Button>
-            )}
           </div>
           {workload.isPending ? (
             <p className="work-empty" role="status">
@@ -589,9 +549,9 @@ export function EngineerWorkload() {
                       </span>
                       <div>
                         <h3>
-                          <Link to={"/power-plants?plant=" + project.id}>
+                          <DetailLink to={"/power-plants?plant=" + project.id}>
                             {project.name || "Unnamed plant"}
-                          </Link>
+                          </DetailLink>
                         </h3>
                         <small>
                           {[
@@ -719,7 +679,6 @@ export function EngineerWorkload() {
         <Details
           key={activity.id}
           row={activity}
-          user={user}
           clock={clock(activity, today)}
           editable={owner}
           close={() => setActivity(null)}

@@ -1,28 +1,21 @@
 import { Router } from 'express';
-import { z } from 'zod';
-import type { Prisma } from '@prisma/client';
 import { db } from './db.js';
-import { fail, id, page, param } from './http.js';
+import { fail, page, param } from './http.js';
 import { actor } from './security.js';
 import { engineerScope } from './scope.js';
 
 import { getReadiness, listReadiness } from './readiness-repository.js';
 import { scopedSummary, timeline } from './readiness-service.js';
-
-const filters = z.object({ typeId: id.optional(), locationId: id.optional() });
-function dashboardWhere(req: Parameters<typeof actor>[0]): Prisma.PlantWhereInput {
-  const { typeId, locationId } = filters.parse(req.query);
-  return { typeId, locations: locationId ? { some: { targetId: locationId } } : undefined };
-}
+import { directoryWhere } from './plants.js';
 
 export const dashboard = Router();
 dashboard.get('/summary', async (req, res) => {
-  const counts = await scopedSummary(dashboardWhere(req));
+  const counts = await scopedSummary(directoryWhere(req.query));
   res.json(counts);
 });
 
 dashboard.get('/readiness-timeline', async (req, res) => {
-  const rows = await listReadiness(dashboardWhere(req), page(req));
+  const rows = await listReadiness(directoryWhere(req.query), page(req));
   res.json(rows.flatMap(timeline));
 });
 

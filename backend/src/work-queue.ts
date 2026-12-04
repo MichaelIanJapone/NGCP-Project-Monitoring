@@ -2,12 +2,16 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { audit, db, transaction, type Database } from './db.js';
-import { fail, page, param } from './http.js';
+import { fail, id, page, param } from './http.js';
 import { actor } from './security.js';
 import { cotaStarted, parseFields, queueFields, stageSchema, type Stage } from './work-queue-fields.js';
+import { activityChanges } from './activity-changes.js';
 
 export const workQueue = Router();
 const plantLinks = { select: { targetId: true, target: { select: { id: true, name: true } } }, orderBy: { targetId: 'asc' } } as const;
+const componentRequirements = { select: { study: { select: { plants: {
+  select: { target: { select: { id: true, name: true, ratedMwacCapacityAsPerDoeFile: true } } },
+} } } } } as const;
 const assignment = { engineer: { select: { name: true } }, plants: plantLinks } as const;
 const otcaExtras = ['cotaDashLink', 'cotaDocumentLink'] as const;
 const studyExtras = ['sisDashLink', 'sisDocumentLink'] as const;
@@ -33,7 +37,13 @@ workQueue.get('/work-queue/lookups/:source', async (req, res) => {
     case 'providers': return res.json((await db.provider.findMany({ ...args, select: { id: true, qspName: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.qspName, row.legacyId) })));
     case 'categories': return res.json((await db.connectionCategory.findMany({ ...args, select: { id: true, categories: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.categories, row.legacyId) })));
     case 'memoTypes': return res.json((await db.memoType.findMany({ ...args, select: { id: true, memoType: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.memoType, row.legacyId) })));
-    case 'pendingCota': return res.json((await db.otca.findMany({ ...args, where: { NOT: cotaStarted }, select: { id: true, number: true, legacyId: true } })).map(row => ({ id: row.id, label: 'OTCA ' + fallback(row.number, row.legacyId) })));
+    case 'pendingCota': {
+      const plantId = id.optional().parse(req.query.plantId);
+      return res.json((await db.otca.findMany({
+        ...args, where: { NOT: cotaStarted, plants: plantId ? { some: { targetId: plantId } } : undefined },
+        select: { id: true, number: true, legacyId: true },
+      })).map(row => ({ id: row.id, label: 'OTCA ' + fallback(row.number, row.legacyId) })));
+    }
     case 'approvedLetters': return res.json((await db.memoLetter.findMany({
       ...args, where: { status: 'APPROVED', memo: null }, select: { id: true, title: true },
     })).map(row => ({ id: row.id, label: row.title })));
@@ -45,10 +55,11 @@ workQueue.get('/work-queue/lookups/:source', async (req, res) => {
 
 workQueue.get('/work-queue/:stage', async (req, res) => {
   const stage = stageSchema.parse(req.params.stage);
-  const args = { orderBy: { id: 'asc' } as const, ...page(req) };
+  const record = id.optional().parse(req.query.record);
+  const args = { orderBy: { id: 'asc' } as const, ...page(req), where: { id: record } };
   switch (stage) {
     case 'pass':
-    case 'cota': return res.json(await db.otca.findMany({ ...args, where: stage === 'cota' ? cotaStarted : undefined,
+    case 'cota': return res.json(await db.otca.findMany({ ...args, where: { ...args.where, ...(stage === 'cota' ? cotaStarted : {}) },
       omit: Object.fromEntries(otcaExtras.map(key => [key, true])), include: assignment }));
     case 'sis-fs': return res.json(await db.study.findMany({ ...args,
       omit: Object.fromEntries(studyExtras.map(key => [key, true])), include: { ...assignment, connectionRequirementByStudy: {
@@ -58,11 +69,14 @@ workQueue.get('/work-queue/:stage', async (req, res) => {
       omit: Object.fromEntries(memoExtras.map(key => [key, true])),
       include: { ...assignment, types: { select: { targetId: true }, orderBy: { targetId: 'asc' } } } }));
     case 'tdp': return res.json(await db.tdpProject.findMany({ ...args, include: { tdpComponentByProject: {
-      orderBy: { id: 'asc' }, include: { connectionRequirementByComponent: { select: {
-        study: { select: { plants: plantLinks } },
-      } } },
+      orderBy: { id: 'asc' }, include: { connectionRequirementByComponent: componentRequirements },
     } } }));
-    case 'component': return res.json(await db.tdpComponent.findMany(args));
+    case 'component': return res.json(await db.tdpComponent.findMany({
+      ...args, include: {
+        project: { select: { id: true, name: true, gridArea: true, ercStatus: true } },
+        connectionRequirementByComponent: componentRequirements,
+      },
+    }));
     case 'connection': return res.json(await db.connectionRequirement.findMany(args));
   }
 });
@@ -91,6 +105,39 @@ async function syncMemoTypes(tx: Database, ownerId: string, values?: string[]) {
   await tx.memoTypesLink.createMany({ data: ids.map(targetId => ({ ownerId, targetId })), skipDuplicates: true });
 }
 
+type ActivityStage = 'pass' | 'cota' | 'sis-fs' | 'memos';
+const isActivity = (stage: Stage): stage is ActivityStage =>
+  stage === 'pass' || stage === 'cota' || stage === 'sis-fs' || stage === 'memos';
+
+async function activitySnapshot(tx: Database, stage: ActivityStage, id: string): Promise<Record<string, unknown>> {
+  const where = { id };
+  const row = stage === 'pass' || stage === 'cota'
+    ? await tx.otca.findUniqueOrThrow({ where, include: { ...assignment, substation: { select: { substationName: true } },
+      voltage: { select: { voltageLevel: true } }, study: { select: { sisCode: true } } } })
+    : stage === 'sis-fs'
+      ? await tx.study.findUniqueOrThrow({ where, include: { ...assignment, category: { select: { categories: true } },
+        provider: { select: { qspName: true } } } })
+      : await tx.memo.findUniqueOrThrow({ where, include: { ...assignment,
+        types: { select: { targetId: true, target: { select: { memoType: true } } }, orderBy: { targetId: 'asc' } } } });
+  const reference = (id: string | null, label: string | null | undefined) =>
+    id ? { id, label: label ?? id } : null;
+  return {
+    ...row,
+    engineerId: reference(row.engineerId, row.engineer?.name),
+    plantIds: row.plants.map(link => reference(link.targetId, link.target.name)),
+    ...('types' in row ? { typeIds: row.types.map(link => reference(link.targetId, link.target.memoType)) } : {}),
+    ...('substation' in row ? {
+      substationId: reference(row.substationId, row.substation?.substationName),
+      voltageId: reference(row.voltageId, row.voltage?.voltageLevel),
+      studyId: reference(row.studyId, row.study?.sisCode ?? 'Linked SIS study'),
+    } : {}),
+    ...('provider' in row ? {
+      categoryId: reference(row.categoryId, row.category?.categories),
+      providerId: reference(row.providerId, row.provider?.qspName),
+    } : {}),
+  };
+}
+
 async function save(stage: Stage, raw: unknown, actorId: string, recordId?: string) {
   const parsed = parseFields(stage, raw, !recordId);
   if (!Object.keys(parsed).length) return fail(400, 'Provide at least one changed field');
@@ -101,13 +148,19 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
   }
   const select = { id: true } as const;
   return transaction(async tx => {
+    if (stage === 'cota' && !recordId &&
+        !await tx.otca.findFirst({ where: { id: otcaId as string, NOT: cotaStarted }, select })) {
+      return fail(409, 'This OTCA record already has a COTA stage or no longer exists');
+    }
+    const previousId = recordId ?? (stage === 'cota' ? otcaId as string : undefined);
+    const before = previousId && isActivity(stage)
+      ? await activitySnapshot(tx, stage, previousId)
+      : null;
     let row: { id: string };
     if (stage === 'pass' || stage === 'cota') {
       const fields = data as Prisma.OtcaUncheckedCreateInput;
       if (stage === 'cota' && !recordId) {
-        const previous = await tx.otca.findFirst({ where: { id: otcaId as string, NOT: cotaStarted }, select });
-        if (!previous) return fail(409, 'This OTCA record already has a COTA stage or no longer exists');
-        row = await tx.otca.update({ where: { id: previous.id }, data: { ...fields, cotaStatus: fields.cotaStatus || 'Ongoing Assessment' }, select });
+        row = await tx.otca.update({ where: { id: otcaId as string }, data: { ...fields, cotaStatus: fields.cotaStatus || 'Ongoing Assessment' }, select });
       } else if (recordId) row = await tx.otca.update({ where: { id: recordId, ...(stage === 'cota' ? { AND: [cotaStarted] } : {}) }, data: fields, select });
       else row = await tx.otca.create({ data: { ...fields, status: fields.status || 'Ongoing Ticket' }, select });
     } else if (stage === 'sis-fs') {
@@ -195,10 +248,14 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
         await tx.memo.update({ where: { id: row.id }, data: { status } });
       }
     }
-    if (stage === 'pass' || stage === 'cota' || stage === 'sis-fs' || stage === 'memos') {
+    if (isActivity(stage)) {
       const reference = stage === 'pass' || stage === 'cota' ? { otcaId: row.id }
         : stage === 'sis-fs' ? { studyId: row.id } : { memoId: row.id };
-      await tx.activityEvent.create({ data: { ...reference, actorId, kind: recordId ? 'ASSIGNMENT_UPDATED' : stage === 'cota' ? 'COTA_STAGE_ADDED' : 'ASSIGNMENT_ADDED', occurredAt: new Date() } });
+      const after = await activitySnapshot(tx, stage, row.id);
+      const changes = activityChanges(before, after, queueFields(stage, false));
+      if (!recordId || changes.length) await tx.activityEvent.create({
+        data: { ...reference, actorId, kind: recordId ? 'ASSIGNMENT_UPDATED' : stage === 'cota' ? 'COTA_STAGE_ADDED' : 'ASSIGNMENT_ADDED', occurredAt: new Date(), changes },
+      });
     }
     await audit(tx, recordId ? 'WORK_QUEUE_UPDATED' : 'WORK_QUEUE_ADDED', actorId, row.id,
       JSON.parse(JSON.stringify({ stage, fields: Object.keys(parsed), changes: parsed })));

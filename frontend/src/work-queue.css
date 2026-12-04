@@ -110,3 +110,21 @@
   border: 1px solid var(--line);
   border-radius: 7px;
 }
+.overlay.plant-activity-overlay {
+  z-index: 22;
+}
+.plant-modal.plant-activity-editor {
+  z-index: 23;
+}
+.tdp-linked-plants a {
+  display: block;
+  min-width: 12rem;
+}
+.tdp-linked-plants a + a {
+  margin-top: 0.4rem;
+}
+.tdp-linked-plants a small,
+.activity-details a small {
+  margin-inline-start: 0.4rem;
+  white-space: nowrap;
+}

@@ -17,16 +17,29 @@ describe('readiness', () => {
 
   it('counts one plant with multiple components and independent interim coverage', () => {
     const counts = summarize([{
-      id: 'plant', name: 'Plant', doeTargetCod: cod, interimCovered: true,
-      studyByPlants: [{ owner: { connectionRequirementByStudy: [
-        { component: { id: 'early', name: 'Early', etc: early } },
-        { component: { id: 'late', name: 'Late', etc: late } },
+      id: 'plant', name: 'Plant', company: null, type: null, ratedMwacCapacityAsPerDoeFile: 28.6, doeTargetCod: new Date("2030-01-01"), effectiveCod: cod, memoByPlants: [{ owner: { id: 'memo', title: 'Interim request', detailsOfApprovedInterimConnection: 'Temporary connection', estimatedTargetCompletionOfInterimConnection: early, memoCopyLink: null } }],
+      otcaByPlants: [{ owner: { methodOfConnection: 'Embedded Connection' } }],
+      studyByPlants: [{ owner: { category: { categories: 'No grid project required' }, connectionRequirementByStudy: [
+        { component: { id: 'early', name: 'Early', etc: early }, detailsOfGridConnectionRequirements: null },
+        { component: { id: 'late', name: 'Late', etc: late }, detailsOfGridConnectionRequirements: null },
       ] } }],
     }]);
     expect(counts).toEqual({
-      monitoredPlants: 1, alignedPlants: 0, mismatchedPlants: 1,
+      monitoredPlants: 1, totalRatedCapacityMw: 28.6, alignedPlants: 0, mismatchedPlants: 0,
       interimCoveredPlants: 1, insufficientScheduleDataPlants: 0, unassessedPlants: 0,
+      fullyGridReadyPlants: 1,
     });
+  });
+
+  it('qualifies either connection rule independently, even without an ETC', () => {
+    const plant = { id: 'plant', name: 'Plant', company: null, type: null, ratedMwacCapacityAsPerDoeFile: null, doeTargetCod: null, effectiveCod: null, memoByPlants: [] };
+    const category = (categories: string) => ({ owner: { category: { categories }, connectionRequirementByStudy: [] } });
+    const otca = (methodOfConnection: string) => ({ owner: { methodOfConnection } });
+    expect(summarize([
+      { ...plant, otcaByPlants: [otca('Through Non-NGCP Substation')], studyByPlants: [] },
+      { ...plant, id: 'category', otcaByPlants: [otca('Direct Connection')], studyByPlants: [category('No Grid Requirement')] },
+      { ...plant, id: 'direct', otcaByPlants: [otca('Direct Connection')], studyByPlants: [category('No assessment yet')] },
+    ]).fullyGridReadyPlants).toBe(2);
   });
 });
 

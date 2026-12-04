@@ -129,9 +129,13 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     await client.get(path).query({ region: 'Unknown' }).expect(400);
     await client.get(path + '/region-summary').query({ search, region: 'Luzon' }).expect(200, {
       totalPlants: 1, plantsWithRatedCapacity: 1, totalRatedCapacityMwac: 150, sisApprovedPlants: 1,
+      plantsByNgcpLocation: [{ region: null, plantCount: 1, capacityMw: 150,
+        districts: [{ district: null, plantCount: 1, capacityMw: 150 }] }],
     });
     await client.get(path + '/region-summary').query({ search, region: 'unclassified' }).expect(200, {
       totalPlants: 1, plantsWithRatedCapacity: 0, totalRatedCapacityMwac: null, sisApprovedPlants: 1,
+      plantsByNgcpLocation: [{ region: null, plantCount: 1, capacityMw: 0,
+        districts: [{ district: null, plantCount: 1, capacityMw: 0 }] }],
     });
     const manager = await login('manager');
     await manager.patch(path + '/' + unclassified.id).set(mutation).send({ locationIds: [locations[0].id] }).expect(200);
@@ -186,7 +190,11 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     await engineer.get(attention).query({ section: 'Section 1' }).expect(403);
     const activityList = await otherHead.get(base + '/plants/' + plantIds[1] + '/otca').expect(200);
     expect(activityList.body).toEqual(expect.arrayContaining([expect.objectContaining({ id: activity.id, cotaStartDate: '2032-02-03T00:00:00.000Z' })]));
-    await otherHead.get(activityPath + '/events').expect(200);
+    const history = await otherHead.get(activityPath + '/events').expect(200);
+    expect(history.body).toEqual(expect.arrayContaining([expect.objectContaining({
+      kind: 'MILESTONE_UPDATED',
+      changes: [expect.objectContaining({ field: 'cotaStartDate', previous: null, current: '2032-02-03T00:00:00.000Z' })],
+    })]));
     await otherHead.get(endpoint).expect(404);
     await otherEngineer.get(endpoint).expect(404);
     await otherEngineer.patch(base + '/plants/' + plantIds[0]).set(mutation).send({ name: 'Out of scope' }).expect(404);
@@ -202,7 +210,7 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
       const shared = await client.get(path).expect(200);
       expect(shared.body).toEqual(detail.body);
       const timeline = await client.get(base + '/dashboard/plant/' + created.body.id).expect(200);
-      expect(timeline.body[0]).toMatchObject({ doeTargetCod: '2032-02-01', hasInterimCoverage: true });
+      expect(timeline.body[0]).toMatchObject({ doeTargetCod: '2032-02-01', hasInterimCoverage: false });
     }
     for (const client of [engineer, head, manager]) {
       const workload = await client.get(endpoint).expect(200);
@@ -262,6 +270,10 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     expect(await db.memo.findUnique({ where: { id: memo.body.id } })).toMatchObject({ status: 'Completed' });
     const completedPlant = await head.get(plantPath).expect(200);
     expect(completedPlant.body.effectiveCod).toBe('2099-04-15T00:00:00.000Z');
+    const directory = await head.get(base + '/plants').query({ search: prefix, limit: 100 }).expect(200);
+    expect(directory.body).toEqual(expect.arrayContaining([expect.objectContaining({
+      id: plantIds[0], effectiveCod: completedPlant.body.effectiveCod,
+    })]));
     const bucket = await head.get(base + '/workload/engineers/' + accounts.engineerA.id + '/projects').expect(200);
     expect(bucket.body.projects.find((row: { id: string }) => row.id === plantIds[0]).memoByPlants).toEqual(
       expect.arrayContaining([expect.objectContaining({ owner: expect.objectContaining({ id: memo.body.id }) })])
@@ -320,17 +332,41 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     const updated = await db.otca.findUniqueOrThrow({ where: { id: pass.body.id }, include: { plants: true } });
     expect(updated.plants).toEqual([]);
     expect(updated.cotaStatus).toBe('Under Review');
+    const history = await head.get(base + '/otca/' + pass.body.id + '/events').expect(200);
+    expect(history.body).toEqual(expect.arrayContaining([expect.objectContaining({
+      kind: 'ASSIGNMENT_UPDATED',
+      changes: expect.arrayContaining([expect.objectContaining({ field: 'plantIds', previous: [expect.objectContaining({ id: plantIds[1] })], current: [] })]),
+    })]));
   });
 
   it('returns component-level rows through the authoritative junction path', async () => {
     const engineer = await login('engineerA');
+    const interim = await db.memoType.create({ data: { memoType: 'Request for Interim Connection' } });
+    const requestMemo = await db.memo.create({ data: {
+      legacyId: 9001,
+      status: 'Under Review',
+      title: 'Interim memo',
+      detailsOfApprovedInterimConnection: 'Temporary connection',
+      estimatedTargetCompletionOfInterimConnection: new Date('2030-01-01'),
+      memoCopyLink: 'Memo#https://example.invalid/interim.pdf#',
+      plants: { create: { targetId: plantIds[0] } },
+      types: { create: { targetId: interim.id } },
+    } });
+    const endpoint = base + '/dashboard/plant/' + plantIds[0];
+    const pending = await engineer.get(endpoint).expect(200);
+    expect(pending.body[0]).toMatchObject({ hasInterimCoverage: false });
+    await db.memo.update({ where: { id: requestMemo.id }, data: { status: 'Completed' } });
     const study = await db.study.create({ data: { plants: { create: { targetId: plantIds[0] } } } });
     for (const [date, status] of [['2030-02-28', 'ALIGNED'], ['2030-12-01', 'MISMATCHED']]) {
       const component = await db.tdpComponent.create({ data: { name: status, etc: new Date(date) } });
       await db.connectionRequirement.create({ data: { studyId: study.id, componentId: component.id } });
     }
-    const timeline = await engineer.get(base + '/dashboard/plant/' + plantIds[0]).expect(200);
+    const timeline = await engineer.get(endpoint).expect(200);
     expect(timeline.body).toHaveLength(2);
+    expect(timeline.body[0].interimProjects).toEqual([{
+      memoId: requestMemo.id, title: 'Interim memo', details: 'Temporary connection',
+      etc: '2030-01-01', documentUrl: 'https://example.invalid/interim.pdf',
+    }]);
     expect(timeline.body).toEqual(expect.arrayContaining([
       expect.objectContaining({ scheduleStatus: 'ALIGNED', monthGap: 0, hasInterimCoverage: true }),
       expect.objectContaining({ scheduleStatus: 'MISMATCHED', monthGap: 10, hasInterimCoverage: true }),

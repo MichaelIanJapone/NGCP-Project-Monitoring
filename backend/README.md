@@ -39,9 +39,9 @@ Use a fresh disposable PostgreSQL database for integration tests. Point `DATABAS
 
 ## Readiness rules
 
-The timeline emits one row per distinct TDP component reached through the plantÃ¢â‚¬â„¢s SIS/FS links and connection requirements. A plant without a linked component has one row with a missing ETC. `tpdcEtc` uses the component's estimated completion date and `doeTargetCod` uses the DOE-file COD. Dates are compared by calendar month. The summary counts a plant as mismatched if any linked component ends later. If every component is aligned the plant counts as aligned. All other cases count as insufficient data. Interim coverage is an independently maintained flag and may overlap a mismatch. Timeline pagination counts plants, and each page expands to the components for those plants.
+The timeline emits one row per distinct TDP component reached through the plantÃ¢â‚¬â„¢s SIS/FS links and connection requirements. A plant without a linked component has one row with a missing ETC. `tpdcEtc` uses the component's estimated completion date and `doeTargetCod` uses the DOE-file COD. Dates are compared by calendar month. The summary counts a plant as mismatched if any linked component ends later. If every component is aligned the plant counts as aligned. All other cases count as insufficient data. Overview counts interim coverage when a plant has a linked Completed memo of type Request for Interim Connection. This may overlap a mismatch. Timeline pagination counts plants, and each page expands to the components for those plants.
 
-Access has interim-related statuses and Memo fields. The API requires an explicit Manager update to set current interim coverage. Countdown and deadline calculation rules need business confirmation. The backend records milestone dates and stop/resume events.
+Access has interim-related statuses and Memo fields. The legacy plant flag is still editable by Managers. Countdown and deadline calculation rules need business confirmation. The backend records milestone dates and stop/resume events.
 
 ## Data migration and database roles
 

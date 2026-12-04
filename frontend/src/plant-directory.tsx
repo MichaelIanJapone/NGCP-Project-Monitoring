@@ -1,3 +1,4 @@
+import { DetailLink } from "./detail-links";
 import {
   lazy,
   Suspense,
@@ -13,11 +14,8 @@ import {
   ArrowUpRight,
   Building2,
   CalendarDays,
-  Check,
-  ChevronDown,
   FileSpreadsheet,
   FolderOpen,
-  MapPinned,
   Plus,
   Search,
   X,
@@ -26,6 +24,11 @@ import { api, ApiError, type User } from "./lib/api";
 import { headers, parsePlantRows } from "./lib/plant-import";
 import { monthLabel } from "./lib/readiness";
 import { Button } from "./components/ui/button";
+import {
+  PlantFilters,
+  plantFilterQuery,
+  type PlantFilterValues,
+} from "./components/plant-filters";
 import type { MapPlant } from "./plant-map";
 import { EditPlant } from "./engineer-workload";
 import {
@@ -37,23 +40,21 @@ import {
 import "./plant-directory.css";
 
 const PlantMap = lazy(() => import("./plant-map"));
-const regions = ["Luzon", "Visayas", "Mindanao"] as const;
-const filterFields = [
-  { key: "region", label: "Region" },
-  { key: "doeStatus", label: "DOE Status" },
-  { key: "geaId", label: "GEA Status" },
-  { key: "plantTypeId", label: "Plant Type" },
-  { key: "substationId", label: "Substation" },
+const QueueEditor = lazy(() => import("./work-queue").then(({ QueueEditor }) => ({ default: QueueEditor })));
+const plantActivityTypes = [
+  { stage: "pass", tab: "otca", label: "OTCA / PASS" },
+  { stage: "cota", tab: "cota", label: "COTA" },
+  { stage: "sis-fs", tab: "sis-fs", label: "SIS / FS" },
+  { stage: "memos", tab: "memo", label: "Memo" },
 ] as const;
-type FilterKey = (typeof filterFields)[number]["key"];
-type FilterOption = { value: string; label: string };
-type FilterOptions = Record<Exclude<FilterKey, "region">, FilterOption[]>;
-const regionOptions = [
-  ...regions.map((name) => ({ value: name, label: name })),
-  { value: "unclassified", label: "Unclassified" },
-];
+const locationCapacityFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 6 });
 type RegionSummary = {
-  sisApprovedPlants: number;
+  plantsByNgcpLocation: {
+    region: string | null;
+    plantCount: number;
+    capacityMw: number;
+    districts: { district: string | null; plantCount: number; capacityMw: number }[];
+  }[];
   totalRatedCapacityMwac: number | null;
   plantsWithRatedCapacity: number;
   totalPlants: number;
@@ -72,7 +73,7 @@ type Plant = {
   includedInDoeTaskForce200Projects: string | null;
   gea: { geaStatus: string | null } | null;
   doeStatus: string | null;
-  planningRiskStatus: string | null;
+  calculatedPlanningRiskStatus?: string;
   connectionStatus: { classification: string | null } | null;
   connectionSubstation?: { substationName: string | null } | null;
   assignments?: { engineer: { id: string } }[];
@@ -299,12 +300,17 @@ function PlantDetails({
   user,
   close,
   edit,
+  children,
 }: {
   id: string;
   user: User;
   close: () => void;
   edit: () => void;
+  children?: ReactNode;
 }) {
+  const [activity, setActivity] = useState<(typeof plantActivityTypes)[number] | null>(null);
+  const [linkedTab, setLinkedTab] = useState("otca");
+  const [activityNotice, setActivityNotice] = useState("");
   const plant = useQuery({
     queryKey: ["directory-plant", user.id, id],
     queryFn: ({ signal }) => api<Plant>("/plants/" + id, { signal }),
@@ -332,14 +338,48 @@ function PlantDetails({
       )}
       {record && (
         <>
-          {(user.role === "MANAGER" ||
-            (user.role === "ENGINEER" &&
-              record.assignments?.some(
-                ({ engineer }) => engineer.id === user.id,
-              ))) && (
-            <div className="directory-actions">
+          <div className="directory-actions">
+            {(user.role === "MANAGER" ||
+              (user.role === "ENGINEER" &&
+                record.assignments?.some(({ engineer }) => engineer.id === user.id))) && (
               <Button onClick={edit}>Edit plant</Button>
-            </div>
+            )}
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger asChild>
+                <Button className="primary"><Plus size={16} /> Add activity</Button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content className="directory-filter-menu" align="start" sideOffset={6}>
+                  {plantActivityTypes.map((type) => (
+                    <DropdownMenu.Item
+                      key={type.stage}
+                      className="directory-filter-option"
+                      onSelect={() => {
+                        setActivityNotice("");
+                        setActivity(type);
+                      }}
+                    >
+                      {type.label}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          </div>
+          {activityNotice && <p className="plant-message" role="status">{activityNotice}</p>}
+          {activity && (
+            <Suspense fallback={<p className="plant-message" role="status">Loading activity form…</p>}>
+              <QueueEditor
+                state={{ stage: activity.stage, plant: { id, name: record.name || "Unnamed plant" } }}
+                user={user}
+                close={() => setActivity(null)}
+                onSaved={() => {
+                  setLinkedTab(activity.tab);
+                  setActivityNotice(activity.label + " saved.");
+                  setActivity(null);
+                }}
+              />
+            </Suspense>
           )}
           <dl className="plant-facts">
             <div>
@@ -369,6 +409,10 @@ function PlantDetails({
               <dd>
                 <Status value={record.plantStatus} />
               </dd>
+            </div>
+            <div>
+              <dt>Planning risk status</dt>
+              <dd><Status value={record.calculatedPlanningRiskStatus ?? null} /></dd>
             </div>
           </dl>
           <details className="plant-source">
@@ -403,10 +447,6 @@ function PlantDetails({
                 <dd>{record.doeStatus || "—"}</dd>
               </div>
               <div>
-                <dt>Planning risk status</dt>
-                <dd>{record.planningRiskStatus || "—"}</dd>
-              </div>
-              <div>
                 <dt>Plant connection status (EDD)</dt>
                 <dd>{record.connectionStatus?.classification || "—"}</dd>
               </div>
@@ -417,9 +457,10 @@ function PlantDetails({
             </dl>
           </details>
           <h3>Linked records</h3>
-          <Tabs.Root defaultValue="otca" className="plant-tabs">
+          <Tabs.Root value={linkedTab} onValueChange={setLinkedTab} className="plant-tabs">
             <Tabs.List aria-label="Linked record type">
-              <Tabs.Trigger value="otca">OTCA</Tabs.Trigger>
+              <Tabs.Trigger value="otca">OTCA / PASS</Tabs.Trigger>
+              <Tabs.Trigger value="cota">COTA</Tabs.Trigger>
               <Tabs.Trigger value="sis-fs">SIS/FS</Tabs.Trigger>
               <Tabs.Trigger value="memo">Memos</Tabs.Trigger>
               <Tabs.Trigger value="tdp">TDP projects</Tabs.Trigger>
@@ -432,7 +473,7 @@ function PlantDetails({
                 empty="No OTCA applications are available for this plant."
                 render={(row) => (
                   <>
-                    <Link
+                    <DetailLink besidePlant
                       className="work-record"
                       to={activityLink("pass", row.id)}
                     >
@@ -441,8 +482,8 @@ function PlantDetails({
                         : row.legacyId != null
                           ? "OTCA record #" + row.legacyId
                           : "OTCA application"}
-                    </Link>
-                    <Status value={row.cotaStatus || row.status} />
+                    </DetailLink>
+                    <Status value={row.status} />
                     <p>Application date {formatDate(row.applicationDate)}</p>
                     {[
                       row.cotaStatus,
@@ -454,14 +495,31 @@ function PlantDetails({
                       row.cotaReleasedDateToRra,
                     ].some((value) => value != null) && (
                       <p>
-                        <Link
+                        <DetailLink besidePlant
                           className="work-record"
                           to={activityLink("cota", row.id)}
                         >
                           Open COTA stage
-                        </Link>
+                        </DetailLink>
                       </p>
                     )}
+                  </>
+                )}
+              />
+            </Tabs.Content>
+            <Tabs.Content value="cota">
+              <LinkedRecords<Otca>
+                user={user}
+                plant={id}
+                type="cota"
+                empty="No COTA stages are linked to this plant."
+                render={(row) => (
+                  <>
+                    <DetailLink besidePlant className="work-record" to={activityLink("cota", row.id)}>
+                      {row.number != null ? "COTA · OTCA " + row.number : "COTA stage"}
+                    </DetailLink>
+                    <Status value={row.cotaStatus} />
+                    <p>COTA start date {formatDate(row.cotaStartDate)}</p>
                   </>
                 )}
               />
@@ -474,7 +532,7 @@ function PlantDetails({
                 empty="No SIS/FS applications are available for this plant."
                 render={(row) => (
                   <>
-                    <Link
+                    <DetailLink besidePlant
                       className="work-record"
                       to={activityLink("sis-fs", row.id)}
                     >
@@ -482,7 +540,7 @@ function PlantDetails({
                         (row.legacyId == null
                           ? "SIS/FS application"
                           : "SIS/FS record #" + row.legacyId)}
-                    </Link>
+                    </DetailLink>
                     <Status value={row.status} />
                     {row.sisReportType && <p>{row.sisReportType}</p>}
                     {row.fsStatus && <p>FS status {row.fsStatus}</p>}
@@ -498,12 +556,12 @@ function PlantDetails({
                 empty="No memos are available for this plant."
                 render={(row) => (
                   <>
-                    <Link
+                    <DetailLink besidePlant
                       className="work-record"
                       to={activityLink("memos", row.id)}
                     >
                       {row.title || "Untitled memo"}
-                    </Link>
+                    </DetailLink>
                     <Status value={row.status} />
                     <p>Assigned {formatDate(row.dateAssigned)}</p>
                   </>
@@ -531,9 +589,9 @@ function PlantDetails({
                   return (
                     <>
                       {destination ? (
-                        <Link className="work-record" to={destination}>
+                        <DetailLink besidePlant className="work-record" to={destination}>
                           {title}
-                        </Link>
+                        </DetailLink>
                       ) : (
                         <strong>{title}</strong>
                       )}
@@ -555,10 +613,19 @@ function PlantDetails({
               />
             </Tabs.Content>
           </Tabs.Root>
+          {children}
         </>
       )}
     </Panel>
   );
+}
+
+export function PlantPreview({ id, user, close, children }: { id: string; user: User; close: () => void; children?: ReactNode }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return <EditPlant id={id} user={user} close={() => setEditing(false)} saved={() => setEditing(false)} />;
+  }
+  return <PlantDetails id={id} user={user} close={close} edit={() => setEditing(true)}>{children}</PlantDetails>;
 }
 
 function PlantEntry({
@@ -776,47 +843,16 @@ export function PowerPlants() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("plant");
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Partial<Record<FilterKey, string[]>>>(
-    {},
-  );
-  const [showMap, setShowMap] = useState(false);
+  const [filters, setFilters] = useState<PlantFilterValues>({});
   const queryText = useDeferredValue(search.trim());
   const [pagination, setPagination] = useState({ term: "", page: 1 });
   const page = pagination.term === queryText ? pagination.page : 1;
   const [entry, setEntry] = useState<"manual" | "import" | null>(null);
   const [editingPlant, setEditingPlant] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const filterOptions = useQuery({
-    queryKey: ["plant-filter-options", user.id],
-    queryFn: ({ signal }) =>
-      api<FilterOptions>("/plants/filter-options", { signal }),
-  });
-  const filterParams = new URLSearchParams();
-  if (queryText) filterParams.set("search", queryText);
-  let selectedCount = 0;
-  for (const { key } of filterFields) {
-    for (const value of filters[key] ?? []) {
-      filterParams.append(key, value);
-      selectedCount++;
-    }
-  }
-  const filterQuery = filterParams.toString();
-  function toggleFilter(key: FilterKey, value: string, checked: boolean) {
-    setFilters((previous) => {
-      const values = previous[key] ?? [];
-      return {
-        ...previous,
-        [key]: checked
-          ? [...new Set([...values, value])].sort()
-          : values.filter((item) => item !== value),
-      };
-    });
-    setPagination({ term: queryText, page: 1 });
-  }
-  function clearFilters() {
-    setFilters({});
-    setPagination({ term: queryText, page: 1 });
-  }
+  const [expandedRegion, setExpandedRegion] = useState<{ name: string | null } | null>(null);
+  const hasFilters = Boolean(plantFilterQuery(filters));
+  const filterQuery = plantFilterQuery(filters, queryText);
   const regionalSummary = useQuery({
     queryKey: ["plant-region-summary", user.id, filterQuery],
     queryFn: ({ signal }) =>
@@ -833,7 +869,6 @@ export function PowerPlants() {
   });
   const mapPlants = useQuery({
     queryKey: ["plant-map", user.id, filterQuery],
-    enabled: showMap,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams(filterQuery);
       params.set("limit", "100");
@@ -856,14 +891,9 @@ export function PowerPlants() {
     element.setAttribute("data-plant-focus", "");
   };
   return (
-    <section className="plant-directory">
-      <header className="directory-heading">
-        <div>
-          <p className="eyebrow">Project Performance / Power Plants</p>
-          <h1>Power Plants</h1>
-        </div>
-        {canCreate && (
-          <div className="directory-actions">
+    <section className="plant-directory" aria-label="Power Plants">
+      {canCreate && (
+          <div className="directory-actions plant-directory-actions">
             <Button
               onClick={(event) => {
                 remember(event.currentTarget);
@@ -882,35 +912,94 @@ export function PowerPlants() {
               <Plus size={17} /> Add plant
             </Button>
           </div>
+      )}
+      <div className="plant-directory-controls">
+        <section
+          className="plant-dashboard"
+          aria-label="Power plant metrics"
+          aria-busy={regionalSummary.isPending}
+        >
+          <div className="plant-metric">
+            <span>Total Plants</span>
+            <strong>{regionalSummary.data?.totalPlants.toLocaleString("en-PH") ?? "—"}</strong>
+          </div>
+          <div className="plant-metric">
+            <span>Total rated capacity</span>
+            <strong>
+              {regionalSummary.data?.totalRatedCapacityMwac == null
+                ? "—"
+                : capacity(regionalSummary.data.totalRatedCapacityMwac)}
+            </strong>
+            <small>
+              {regionalSummary.data
+                ? regionalSummary.data.plantsWithRatedCapacity +
+                  " of " +
+                  regionalSummary.data.totalPlants +
+                  " plants with DOE-rated capacity"
+                : "DOE-rated capacity"}
+            </small>
+          </div>
+        </section>
+        {regionalSummary.data && (
+          <details className="plant-ngcp-breakdown">
+            <summary>NGCP region and district</summary>
+          <div className="ngcp-location-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">NGCP Region</th>
+                  <th scope="col">NGCP District</th>
+                  <th scope="col">Total Plants</th>
+                  <th scope="col">Total Rated Capacity (MW)</th>
+                </tr>
+              </thead>
+              {regionalSummary.data.plantsByNgcpLocation.map(({ region, plantCount, capacityMw, districts }) => {
+                const expanded = expandedRegion?.name === region;
+                return (
+                  <tbody key={JSON.stringify(region)}>
+                    <tr className="ngcp-region-total">
+                      <th scope="row">
+                        <Button aria-expanded={expanded} onClick={() => setExpandedRegion(expanded ? null : { name: region })}>
+                          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+                          {region ?? "Unclassified"}
+                        </Button>
+                      </th>
+                      <td>Region subtotal</td>
+                      <td>{plantCount.toLocaleString("en-PH")}</td>
+                      <td>{locationCapacityFormat.format(capacityMw)}</td>
+                    </tr>
+                    {expanded && districts.map(({ district, plantCount, capacityMw }) => (
+                      <tr key={JSON.stringify(district)}>
+                        <td>{region ?? "Unclassified"}</td>
+                        <th scope="row">{district ?? "Unclassified"}</th>
+                        <td>{plantCount.toLocaleString("en-PH")}</td>
+                        <td>{locationCapacityFormat.format(capacityMw)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                );
+              })}
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={2}>Total</th>
+                  <td>{regionalSummary.data.totalPlants.toLocaleString("en-PH")}</td>
+                  <td>{locationCapacityFormat.format(regionalSummary.data.totalRatedCapacityMwac ?? 0)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          </details>
         )}
-      </header>
-      <section
-        className="plant-dashboard"
-        aria-label="Power plant metrics"
-        aria-busy={regionalSummary.isPending}
-      >
-        <div className="plant-metric">
-          <span>SIS-approved or completed plants</span>
-          <strong>{regionalSummary.data?.sisApprovedPlants ?? "—"}</strong>
-          <small>Includes linked SIS records and workbook completions</small>
-        </div>
-        <div className="plant-metric">
-          <span>Total rated capacity</span>
-          <strong>
-            {regionalSummary.data?.totalRatedCapacityMwac == null
-              ? "—"
-              : capacity(regionalSummary.data.totalRatedCapacityMwac)}
-          </strong>
-          <small>
-            {regionalSummary.data
-              ? regionalSummary.data.plantsWithRatedCapacity +
-                " of " +
-                regionalSummary.data.totalPlants +
-                " plants with DOE-rated capacity"
-              : "DOE-rated capacity"}
-          </small>
-        </div>
-      </section>
+        <PlantFilters
+          powerPlants
+          userId={user.id}
+          filters={filters}
+          onChange={(next) => {
+            setFilters(next);
+            setPagination({ term: queryText, page: 1 });
+          }}
+        />
+      </div>
       {regionalSummary.isError && (
         <p className="notice" role="alert">
           Couldn’t load plant metrics.{" "}
@@ -924,92 +1013,127 @@ export function PowerPlants() {
           {notice}
         </p>
       )}
-      <div className="directory-card">
-        <div className="directory-toolbar">
-          <h2>Plant directory</h2>
-          <label className="directory-search">
-            <Search size={17} />
-            <input
-              type="search"
-              aria-label="Search plants"
-              placeholder="Search plant or developer"
-              value={search}
-              maxLength={100}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-          <Button
-            aria-pressed={showMap}
-            onClick={() => setShowMap((visible) => !visible)}
-          >
-            <MapPinned size={17} aria-hidden="true" /> Map
-          </Button>
-        </div>
-        <div
-          className="directory-filters"
-          role="group"
-          aria-label="Plant filters"
-        >
-          {filterFields.map(({ key, label }) => {
-            const options =
-              key === "region"
-                ? regionOptions
-                : (filterOptions.data?.[key] ?? []);
-            const values = filters[key] ?? [];
-            return (
-              <DropdownMenu.Root key={key}>
-                <DropdownMenu.Trigger asChild>
-                  <Button disabled={key !== "region" && !filterOptions.data}>
-                    {label}
-                    {values.length > 0 && ` (${values.length})`}
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    className="directory-filter-menu"
-                    align="start"
-                    sideOffset={6}
-                  >
-                    {options.length === 0 && (
-                      <DropdownMenu.Item disabled>
-                        No options available
-                      </DropdownMenu.Item>
-                    )}
-                    {options.map(({ value, label }) => (
-                      <DropdownMenu.CheckboxItem
-                        key={value}
-                        className="directory-filter-option"
-                        checked={values.includes(value)}
-                        onSelect={(event) => event.preventDefault()}
-                        onCheckedChange={(checked) =>
-                          toggleFilter(key, value, checked)
-                        }
-                      >
-                        <span className="directory-filter-check">
-                          <DropdownMenu.ItemIndicator>
-                            <Check size={14} aria-hidden="true" />
-                          </DropdownMenu.ItemIndicator>
+      <div className="plant-directory-split">
+        <div className="directory-card">
+          <div className="directory-toolbar">
+            <h2>Plant directory</h2>
+            <label className="directory-search">
+              <Search size={17} />
+              <input
+                type="search"
+                aria-label="Search plants"
+                placeholder="Search plant or developer"
+                value={search}
+                maxLength={100}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+          </div>
+          {list.isPending ? (
+            <div
+              className="directory-skeleton"
+              role="status"
+              aria-label="Loading plants"
+            >
+              {[1, 2, 3].map((row) => (
+                <span key={row} className="skeleton" />
+              ))}
+            </div>
+          ) : list.isError ? (
+            <div className="plant-empty" role="alert">
+              <FolderOpen size={26} />
+              <strong>Couldn’t load the directory</strong>
+              <Button onClick={() => void list.refetch()}>Try again</Button>
+            </div>
+          ) : list.data.length ? (
+            <div className="directory-overflow">
+              <table className="directory-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Power plant</th>
+                    <th scope="col">Location</th>
+                    <th scope="col">Capacity</th>
+                    <th scope="col">Latest COD</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.data.map((plant) => (
+                    <tr key={plant.id}>
+                      <th scope="row">
+                        <Link
+                          className="directory-plant"
+                          to={"?plant=" + plant.id}
+                          preventScrollReset
+                          onClick={(event) => remember(event.currentTarget)}
+                        >
+                          <span className="plant-icon">
+                            <Building2 size={18} />
+                          </span>
+                          <span>
+                            <strong>{plant.name || "Unnamed plant"}</strong>
+                            <small>
+                              {[
+                                plant.legacyId == null
+                                  ? null
+                                  : "#" + plant.legacyId,
+                                plant.company,
+                                plant.type?.plantType,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "Plant profile"}
+                            </small>
+                          </span>
+                          <ArrowUpRight
+                            size={15}
+                            className="plant-arrow"
+                            aria-hidden="true"
+                          />
+                        </Link>
+                      </th>
+                      <td>{locations(plant) || "—"}</td>
+                      <td>{capacity(plant.ratedMwacCapacityAsPerDoeFile)}</td>
+                      <td>
+                        <span className="plant-date">
+                          {(plant.effectiveCod ?? plant.latestCod) && (
+                            <CalendarDays size={14} aria-hidden="true" />
+                          )}
+                          {monthLabel(plant.effectiveCod ?? plant.latestCod)}
                         </span>
-                        {label}
-                      </DropdownMenu.CheckboxItem>
-                    ))}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            );
-          })}
-          {selectedCount > 0 && (
-            <Button onClick={clearFilters}>Clear filters</Button>
+                      </td>
+                      <td>
+                        <Status value={plant.plantStatus} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="plant-empty">
+              <Building2 size={27} />
+              <strong>
+                {queryText || hasFilters
+                  ? "No matching plants"
+                  : page > 1
+                    ? "No more plants"
+                    : "No plants in the directory"}
+              </strong>
+              {queryText && (
+                <Button onClick={() => setSearch("")}>Clear search</Button>
+              )}
+            </div>
           )}
-          {filterOptions.isError && (
-            <Button onClick={() => void filterOptions.refetch()}>
-              Retry loading filters
-            </Button>
+          {(page > 1 || list.data?.length === limit) && (
+            <Pagination
+              page={page}
+              next={list.data?.length === limit}
+              change={(next) => setPagination({ term: queryText, page: next })}
+            />
           )}
         </div>
-        {showMap &&
-          (mapPlants.isPending ? (
+        <aside className="plant-map-panel" aria-label="Plant directory map">
+          {mapPlants.isPending ? (
             <p className="plant-empty" role="status">
               Loading plant locations…
             </p>
@@ -1030,115 +1154,15 @@ export function PowerPlants() {
             >
               <PlantMap
                 plants={mapPlants.data}
+                  focusResults={Boolean(filterQuery)}
                 openPlant={(id, trigger) => {
                   remember(trigger);
                   setParams({ plant: id });
                 }}
               />
             </Suspense>
-          ))}
-        {list.isPending ? (
-          <div
-            className="directory-skeleton"
-            role="status"
-            aria-label="Loading plants"
-          >
-            {[1, 2, 3].map((row) => (
-              <span key={row} className="skeleton" />
-            ))}
-          </div>
-        ) : list.isError ? (
-          <div className="plant-empty" role="alert">
-            <FolderOpen size={26} />
-            <strong>Couldn’t load the directory</strong>
-            <Button onClick={() => void list.refetch()}>Try again</Button>
-          </div>
-        ) : list.data.length ? (
-          <div className="directory-overflow">
-            <table className="directory-table">
-              <thead>
-                <tr>
-                  <th scope="col">Power plant</th>
-                  <th scope="col">Location</th>
-                  <th scope="col">Capacity</th>
-                  <th scope="col">DOE target COD</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.map((plant) => (
-                  <tr key={plant.id}>
-                    <th scope="row">
-                      <Link
-                        className="directory-plant"
-                        to={"?plant=" + plant.id}
-                        preventScrollReset
-                        onClick={(event) => remember(event.currentTarget)}
-                      >
-                        <span className="plant-icon">
-                          <Building2 size={18} />
-                        </span>
-                        <span>
-                          <strong>{plant.name || "Unnamed plant"}</strong>
-                          <small>
-                            {[
-                              plant.legacyId == null
-                                ? null
-                                : "#" + plant.legacyId,
-                              plant.company,
-                              plant.type?.plantType,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "Plant profile"}
-                          </small>
-                        </span>
-                        <ArrowUpRight
-                          size={15}
-                          className="plant-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </th>
-                    <td>{locations(plant) || "—"}</td>
-                    <td>{capacity(plant.ratedMwacCapacityAsPerDoeFile)}</td>
-                    <td>
-                      <span className="plant-date">
-                        {plant.doeTargetCod && (
-                          <CalendarDays size={14} aria-hidden="true" />
-                        )}
-                        {monthLabel(plant.doeTargetCod)}
-                      </span>
-                    </td>
-                    <td>
-                      <Status value={plant.plantStatus} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="plant-empty">
-            <Building2 size={27} />
-            <strong>
-              {queryText || selectedCount
-                ? "No matching plants"
-                : page > 1
-                  ? "No more plants"
-                  : "No plants in the directory"}
-            </strong>
-            {queryText && (
-              <Button onClick={() => setSearch("")}>Clear search</Button>
-            )}
-          </div>
-        )}
-        {(page > 1 || list.data?.length === limit) && (
-          <Pagination
-            page={page}
-            next={list.data?.length === limit}
-            change={(next) => setPagination({ term: queryText, page: next })}
-          />
-        )}
+          )}
+        </aside>
       </div>
       {validId(selected) && !editingPlant && (
         <PlantDetails

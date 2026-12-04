@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { audit, db, transaction } from './db.js';
-import { fail, page, param, title } from './http.js';
+import { fail, id, page, param, title } from './http.js';
 import { actor, roles } from './security.js';
 import { engineerScope } from './scope.js';
 import { effectiveCod, memoCodSource, otcaCodSource } from './latest-cod.js';
@@ -74,11 +74,14 @@ engineering.get('/sis-fs', async (req, res) => {
   }));
 });
 
-engineering.get('/plants/:id/otca', async (req, res) => {
+engineering.get(['/plants/:id/otca', '/plants/:id/cota'], async (req, res) => {
   const id = param(req);
   if (!await db.plant.findUnique({ where: { id }, select: { id: true } })) return fail(404, 'Plant not found');
   res.json(await db.otca.findMany({
-    where: { plants: { some: { targetId: id } } },
+    where: {
+      plants: { some: { targetId: id } },
+      ...(req.path.replace(/\/$/, '').endsWith('/cota') ? cotaStarted : {}),
+    },
     select: otcaSelect, orderBy: { id: 'asc' }, ...page(req),
   }));
 });
@@ -143,7 +146,13 @@ engineering.get('/workload/roster', roles('MANAGER', 'SENIOR_HEAD'), async (req,
       select: { id: true, name: true, _count: { select: { otcaByEngineer: true, studyByEngineer: true, memoByEngineer: true } } },
     }) : [];
     const accounts = legacy.length < take ? await tx.user.findMany({
-      where: engineerScope(viewer), skip: Math.max(0, skip - accessTotal), take: take - legacy.length,
+      where: {
+        AND: [
+          engineerScope(viewer),
+          { NOT: { name: { startsWith: 'Fictional demo ', mode: 'insensitive' } } },
+        ],
+      },
+      skip: Math.max(0, skip - accessTotal), take: take - legacy.length,
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true, _count: { select: { engineerAssignments: { where: { endedAt: null } } } },
         personnel: { select: { _count: { select: { otcaByEngineer: true, studyByEngineer: true, memoByEngineer: true } } } },
@@ -166,17 +175,22 @@ const memoWorkloadSelect = {
 
 engineering.get('/workload/attention', async (req, res) => {
   const viewer = actor(req);
-  const { section } = z.object({ section: z.enum(['Section 1', 'Section 2']).optional() }).parse(req.query);
-  if (section && viewer.role !== 'MANAGER') return fail(403, 'Only managers can filter by section');
-  const engineer = engineerScope(viewer);
-  const personnel: Prisma.PersonnelWhereInput | undefined = viewer.role !== 'MANAGER'
-    ? { user: engineer }
+  const { section, engineerId, personnelId } = z.object({
+    section: z.enum(['Section 1', 'Section 2']).optional(),
+    engineerId: id.optional(),
+    personnelId: id.optional(),
+  }).parse(req.query);
+  if ((section || personnelId) && viewer.role !== 'MANAGER') return fail(403, 'Manager access required for this filter');
+  const engineer = engineerId ? { AND: [engineerScope(viewer), { id: engineerId }] } : engineerScope(viewer);
+  const personnel: Prisma.PersonnelWhereInput | undefined = personnelId
+    ? { AND: [accessPersonnel, { id: personnelId }] }
+    : engineerId || viewer.role !== 'MANAGER' ? { user: engineer }
     : section ? { group: { has: section } } : undefined;
   const assignee = { engineer: { select: { name: true } }, plants: {
     orderBy: { targetId: 'asc' as const }, select: { target: { select: { id: true, name: true } } },
   } };
-  const memoScope: Prisma.MemoWhereInput = viewer.role === 'MANAGER' && !section ? {}
-    : viewer.role === 'MANAGER' ? { engineer: personnel }
+  const memoScope: Prisma.MemoWhereInput = !personnel ? {}
+    : personnelId || section ? { engineer: personnel }
     : { OR: [{ engineer: personnel }, { engineerId: null, letter: { author: engineer } }] };
   const result = await db.$transaction(async tx => {
     const otca = await tx.otca.findMany({

@@ -19,7 +19,15 @@
   width: 0.65rem;
   height: 0.65rem;
   border-radius: 50%;
-  background: #1764a0;
+  background: #687a88;
+}
+.plant-map-caption i.recorded,
+.plant-map-caption i.approximate {
+  border: 2px solid currentColor;
+  background: transparent;
+}
+.plant-map-caption i.approximate {
+  border-style: dashed;
 }
 .plant-map-canvas {
   height: clamp(320px, 55vh, 560px);
@@ -27,19 +35,61 @@
   isolation: isolate;
   z-index: 0;
 }
-.plant-map-canvas .plant-map-pin {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 2px solid white;
-  background: #1764a0;
-  color: white;
-  font-weight: 750;
-  box-shadow: 0 1px 5px #0006;
+.plant-map-frame {
+  position: relative;
 }
-.plant-map-caption i.approximate,
-.plant-map-canvas .plant-map-pin.approximate {
-  background: #a05414;
+.plant-map-circles {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  transform: translate(-50%, -50%);
+}
+.plant-map-circles i {
+  margin: -1px;
+  border-radius: 50%;
+  border: 1.5px solid #fffffff2;
+  background: color-mix(in srgb, var(--pin-color) 78%, transparent);
+  box-shadow: 0 1px 2px #0003;
+}
+.plant-map-pin.approximate .plant-map-circles i {
+  border-style: dashed;
+}
+.plant-map-pin:focus-visible .plant-map-circles {
+  outline: 2px solid #2a79d8;
+  outline-offset: 3px;
+}
+.plant-map details.plant-map-legend {
+  position: absolute;
+  bottom: 3.25rem;
+  left: 0.65rem;
+  z-index: 1;
+  max-width: calc(100% - 1.3rem);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.7rem;
+}
+.plant-map-legend ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.65rem;
+  margin: 0.3rem 0;
+  padding: 0;
+  list-style: none;
+}
+.plant-map-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.plant-map-legend i {
+  flex: 0 0 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
 }
 .plant-map-popup p {
   margin: 0 0 0.45rem;

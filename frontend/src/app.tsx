@@ -41,10 +41,14 @@ import { PowerPlants } from "./plant-directory";
 import { SubstationView } from "./substation-view";
 import { EngineerWorkload } from "./engineer-workload";
 import { roleNames } from "./lib/roles";
+import { DetailPreviews } from "./detail-links";
 
 export const sessionKey = ["session"] as const;
 const WorkQueue = lazy(() =>
   import("./work-queue").then((module) => ({ default: module.WorkQueue })),
+);
+const TdpProjectList = lazy(() =>
+  import("./work-queue").then((module) => ({ default: module.TdpProjectList })),
 );
 
 const modules = [
@@ -60,7 +64,7 @@ const modules = [
   },
   {
     path: "tdp-projects",
-    title: "TDP Projects",
+    title: "TDP Project List",
     icon: Network,
   },
   {
@@ -327,11 +331,16 @@ function Layout({ user }: { user: User }) {
           </Button>
           <strong>NGCP Project Monitoring</strong>
         </div>
-        <Outlet context={user} />
+        <DetailPreviews user={user}><Outlet context={user} /></DetailPreviews>
       </main>
     </div>
   );
 }
+function LegacyTdpProjects() {
+  const { search } = useLocation();
+  return <Navigate to={"/tdp-projects" + search} replace />;
+}
+
 function PlaceholderPage({
   module,
   role,
@@ -418,11 +427,12 @@ export function App() {
       >
         <Route path="overview" element={<Overview />} />
         <Route path="power-plants" element={<PowerPlants />} />
+        <Route path="tdp-mother-projects" element={<LegacyTdpProjects />} />
         <Route
           path="tdp-projects"
           element={
             <Suspense fallback={<p role="status">Loading TDP projects…</p>}>
-              <WorkQueue key="tdp" tdpOnly />
+              <TdpProjectList />
             </Suspense>
           }
         />
