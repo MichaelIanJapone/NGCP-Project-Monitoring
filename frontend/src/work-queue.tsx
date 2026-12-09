@@ -18,6 +18,7 @@ import {
   type Row,
 } from "./activities";
 import { api, ApiError, type User } from "./lib/api";
+import { monthLabel } from "./lib/readiness";
 import {
   activityClock,
   dueFrom,
@@ -231,7 +232,7 @@ function schedule(stage: Tab, row: QueueRow, today: string) {
   };
 }
 
-const targetCodField = "targetCommercialOperationDateAsApplied";
+const monthFields = new Set(["targetCommercialOperationDateAsApplied", "etc"]);
 
 function initialValue(field: Field, state: EditorState) {
   const row = state.row;
@@ -243,7 +244,7 @@ function initialValue(field: Field, state: EditorState) {
     return row?.types?.map((link) => link.targetId) ?? [];
   const value = row?.[field.key];
   if (value == null) return "";
-  if (field.key === targetCodField) return String(value).slice(0, 7);
+  if (monthFields.has(field.key)) return String(value).slice(0, 7);
   return field.kind === "date" ? String(value).slice(0, 10) : String(value);
 }
 
@@ -370,7 +371,7 @@ function InputField({
     );
   }
   const type =
-    field.key === targetCodField
+    monthFields.has(field.key)
       ? "month"
       : field.kind === "date"
       ? "date"
@@ -564,7 +565,7 @@ export function QueueEditor({
           ? null
           : field.kind === "integer" || field.kind === "decimal"
             ? Number(value)
-            : field.key === targetCodField ? value + "-01" : value;
+            : monthFields.has(field.key) ? value + "-01" : value;
       }
     }
     if (!Object.keys(body).length)
@@ -819,7 +820,7 @@ function TdpDetails({
               </div>
               <div>
                 <dt>Estimated target completion</dt>
-                <dd>{displayDate(string(row, "etc"))}</dd>
+                <dd>{monthLabel(string(row, "etc"))}</dd>
               </div>
             </dl>
           </section>
@@ -861,7 +862,7 @@ function TdpDetails({
                     <dl>
                       <div>
                         <dt>Estimated target completion</dt>
-                        <dd>{displayDate(string(component, "etc"))}</dd>
+                        <dd>{monthLabel(string(component, "etc"))}</dd>
                       </div>
                       <div>
                         <dt>Preconstruction activities</dt>
@@ -927,7 +928,7 @@ function GridRequirements({ study, edit }: { study: QueueRow; edit: (state: Edit
                 {name && <p>TDP component{" "}{project?.id ? (
                   <DetailLink to={"/tdp-projects?" + new URLSearchParams({ record: project.id })}>{name}</DetailLink>
                 ) : name}</p>}
-                {component?.etc && <p>Component ETC {displayDate(component.etc)}</p>}
+                {component?.etc && <p>Component ETC {monthLabel(component.etc)}</p>}
               </li>
             );
           })}
@@ -1237,7 +1238,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
                         <td>{statusOf(kind, row)}</td>
                         {tdpOnly ? (
                           <>
-                            <td className="work-date">{displayDate(string(row, "etc"))}</td>
+                            <td className="work-date">{monthLabel(string(row, "etc"))}</td>
                             <td>
                               <div className="queue-toolbar-actions">
                                 <span>{row.tdpComponentByProject?.length ?? 0}</span>
@@ -1557,7 +1558,7 @@ function TdpComponents() {
                     <td>{percent(row.preconActivities)}</td>
                     <td>{percent(row.constructionCompletion)}</td>
                     <td><Button onClick={() => { setSaved(false); setEditing(row); }}>Edit</Button></td>
-                    <td className="work-date">{displayDate(string(row, "etc"))}</td>
+                    <td className="work-date">{monthLabel(string(row, "etc"))}</td>
                   </tr>
                 ))}
               </tbody>

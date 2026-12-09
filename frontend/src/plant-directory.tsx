@@ -686,7 +686,7 @@ function PlantDetails({
                       )}
                       {project?.ercStatus && <Status value={project.ercStatus} />}
                       {row.component && (
-                        <p>Component ETC {formatDate(row.component.etc)}</p>
+                        <p>Component ETC {monthLabel(row.component.etc)}</p>
                       )}
                     </>
                   );
