@@ -7,7 +7,7 @@ import {
   useOutletContext,
 } from "react-router-dom";
 import { Dialog } from "radix-ui";
-import { ArrowUpRight, ClipboardList, Plus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ClipboardList, Plus, Search, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import {
   DeadlineStatus,
@@ -65,7 +65,7 @@ type Field = {
   key: string;
   label: string;
   kind:
-    "text" | "date" | "integer" | "decimal" | "lookup" | "multiple" | "choice";
+    "text" | "link" | "date" | "integer" | "decimal" | "lookup" | "multiple" | "choice";
   lookup?: string;
   choices?: string[];
   required?: boolean;
@@ -82,12 +82,15 @@ type QueueRow = Row & {
   tdpComponentByProject?: QueueRow[];
   project?: { id: string; name: string | null; gridArea: string | null; ercStatus: string | null } | null;
   connectionRequirementByStudy?: QueueRow[];
+  study?: { sisCode: string | null; plants: NonNullable<Row["plants"]> } | null;
+  category?: { categories: string | null } | null;
   connectionRequirementByComponent?: {
     study: { plants: { target: ComponentPlant }[] } | null;
   }[];
   component?: {
     name: string | null;
-    project: { name: string | null } | null;
+    etc?: string | null;
+    project: { id?: string; name: string | null } | null;
   } | null;
 };
 type EditorState = {
@@ -105,7 +108,7 @@ const columns = [
   "Start date",
   "Due date",
   "Days elapsed",
-  "Deadline",
+  "Remarks",
   "Actions",
 ];
 const perPage = 20;
@@ -227,6 +230,8 @@ function schedule(stage: Tab, row: QueueRow, today: string) {
   };
 }
 
+const targetCodField = "targetCommercialOperationDateAsApplied";
+
 function initialValue(field: Field, state: EditorState) {
   const row = state.row;
   if (field.key === "projectId") return state.projectId ?? row?.projectId ?? "";
@@ -237,7 +242,56 @@ function initialValue(field: Field, state: EditorState) {
     return row?.types?.map((link) => link.targetId) ?? [];
   const value = row?.[field.key];
   if (value == null) return "";
+  if (field.key === targetCodField) return String(value).slice(0, 7);
   return field.kind === "date" ? String(value).slice(0, 10) : String(value);
+}
+
+function PlantPicker({ field, options, initial }: {
+  field: Field;
+  options: Option[];
+  initial: unknown;
+}) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string[]>(Array.isArray(initial) ? initial : []);
+  const matches = options.filter(option =>
+    option.label.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  return (
+    <fieldset className="plant-location-options queue-multiple">
+      <legend>{field.label}{field.required ? " *" : ""}</legend>
+      {selected.map(id => <input key={id} type="hidden" name={field.key} value={id} />)}
+      <details>
+        <summary>{selected.length ? `${selected.length} selected` : "Select power plants"}</summary>
+        <input
+          type="search"
+          aria-label="Search power plants"
+          placeholder="Type a plant name"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === "Enter") event.preventDefault();
+          }}
+        />
+        <div className="queue-plant-options">
+          {matches.map(option => (
+            <label key={option.id}>
+              <input
+                type="checkbox"
+                checked={selected.includes(option.id)}
+                onChange={event => {
+                  const checked = event.target.checked;
+                  setSelected(ids => checked ? [...ids, option.id] : ids.filter(id => id !== option.id));
+                }}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+          {!matches.length && <p>No matching power plants.</p>}
+        </div>
+      </details>
+    </fieldset>
+  );
 }
 
 function InputField({
@@ -252,6 +306,9 @@ function InputField({
   const id = "queue-field-" + field.key;
   const value = typeof initial === "string" ? initial : "";
   if (field.kind === "multiple") {
+    if (field.key === "plantIds") {
+      return <PlantPicker field={field} options={options} initial={initial} />;
+    }
     const selected = Array.isArray(initial) ? initial : [];
     return (
       <fieldset className="plant-location-options queue-multiple">
@@ -312,7 +369,9 @@ function InputField({
     );
   }
   const type =
-    field.kind === "date"
+    field.key === targetCodField
+      ? "month"
+      : field.kind === "date"
       ? "date"
       : field.kind === "integer" || field.kind === "decimal"
         ? "number"
@@ -329,7 +388,8 @@ function InputField({
         required={field.required}
         min={field.min}
         max={field.max}
-        maxLength={type === "text" ? 255 : undefined}
+        maxLength={field.kind === "link" ? 4096 : type === "text" ? 255 : undefined}
+        inputMode={field.kind === "link" ? "url" : undefined}
         step={
           type === "number"
             ? field.kind === "decimal"
@@ -364,7 +424,16 @@ export function QueueEditor({
 }) {
   const cache = useQueryClient();
   const [error, setError] = useState("");
+  const [extraRequirements, setExtraRequirements] = useState<number[]>([]);
+  const [formContext, setFormContext] = useState(() => ({
+    creator: String(state.row?.sisCreatorType ?? ""),
+    memoTypes: state.row?.types?.map(type => type.targetId) ?? [],
+    uploaded: Boolean(state.row?.sisDashUploadingDate),
+    category: String(state.row?.categoryId ?? ""),
+  }));
   const create = !state.row;
+  const addingRequirements = create && state.stage === "connection";
+  const requirementFields = ["detailsOfGridConnectionRequirements", "componentId"];
   const fixedProject = create && state.stage === "component" ? state.projectId : undefined;
   const config = useQuery({
     queryKey: ["work-queue-options", user.id, state.stage, create, state.plant?.id, fixedProject],
@@ -391,12 +460,19 @@ export function QueueEditor({
                 (
                   await allPages<Option>(
                     "/work-queue/lookups/" + name +
-                      (name === "pendingCota" && state.plant
+                      (state.plant && (name === "pendingCota" || (state.stage === "connection" && name === "studies"))
                         ? "?plantId=" + encodeURIComponent(state.plant.id)
                         : ""),
                     signal,
                   )
-                ).sort((a, b) => a.label.localeCompare(b.label)),
+                ).sort((a, b) => {
+                  if (name === "categories") return 0;
+                  if (name === "voltages") {
+                    const voltage = (label: string) => Number(label.match(/^(\d+(?:\.\d+)?)\s*kV\b/i)?.[1] ?? -1);
+                    return voltage(b.label) - voltage(a.label) || a.label.localeCompare(b.label);
+                  }
+                  return a.label.localeCompare(b.label);
+                }),
               ] as const,
           ),
         ),
@@ -406,7 +482,7 @@ export function QueueEditor({
     staleTime: 0,
   });
   const mutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
+    mutationFn: (body: Record<string, unknown> | Record<string, unknown>[]) =>
       api(
         "/work-queue/" + state.stage + (state.row ? "/" + state.row.id : ""),
         { method: create ? "POST" : "PATCH", body },
@@ -440,8 +516,20 @@ export function QueueEditor({
     event.preventDefault();
     if (!config.data || mutation.isPending) return;
     const form = new FormData(event.currentTarget);
+    if (state.stage === "cota" || state.stage === "sis-fs") {
+      const isSis = state.stage === "sis-fs";
+      const prefix = isSis ? "sis" : "cota";
+      const label = isSis ? "SIS" : "COTA";
+      const has = (field: string) => Boolean(String(form.get(field) ?? "").trim());
+      const messages = [];
+      if (has(prefix + "DashUploadingDate") && !has(prefix + "DashLink"))
+        messages.push(`Enter the ${label} DASH link when a DASH upload date is set.`);
+      if (has(prefix + "ReleasedDateToRra") && !has(prefix + "DocumentLink"))
+        messages.push(`Enter the ${label} document link when a release-to-RRA date is set.`);
+      if (messages.length) return setError(messages.join(" "));
+    }
     const body: Record<string, unknown> = {};
-    for (const field of config.data.fields) {
+    for (const field of config.data.fields.filter(fieldVisible)) {
       const initial = initialValue(field, state);
       if (field.kind === "multiple") {
         const values = form.getAll(field.key).map(String).sort();
@@ -464,14 +552,41 @@ export function QueueEditor({
           ? null
           : field.kind === "integer" || field.kind === "decimal"
             ? Number(value)
-            : value;
+            : field.key === targetCodField ? value + "-01" : value;
       }
     }
     if (!Object.keys(body).length)
       return setError("Change at least one field.");
+    if (addingRequirements && extraRequirements.length) {
+      const rows = [body, ...extraRequirements.map(index => ({
+        studyId: body.studyId,
+        ...Object.fromEntries(requirementFields.flatMap(key => {
+          const value = String(form.get(key + "-" + index) ?? "").trim();
+          return value ? [[key, value]] : [];
+        })),
+      }))];
+      if (rows.some(row => requirementFields.every(key => !(key in row))))
+        return setError("Enter details or select a TDP component for each requirement.");
+      setError("");
+      mutation.mutate(rows);
+      return;
+    }
     setError("");
     mutation.mutate(body);
   }
+  function fieldVisible(field: Field) {
+    if (state.stage === "sis-fs" && field.key === "status") return false;
+    if (field.key === "providerId") return formContext.creator.trim().toLowerCase() === "third party";
+    const memoType = field.key === "newTargetCodEtc" ? "change in cod/sis validity"
+      : field.key === "detailsOfApprovedInterimConnection" || field.key === "estimatedTargetCompletionOfInterimConnection"
+        ? "request for interim connection" : null;
+    return !memoType || (config.data?.options.memoTypes ?? []).some(
+      option => formContext.memoTypes.includes(option.id) && option.label.trim().toLowerCase() === memoType,
+    );
+  }
+  const categoryPending = state.stage === "sis-fs" && formContext.uploaded &&
+    (!formContext.category || config.data?.options.categories?.some(option =>
+      option.id === formContext.category && option.label.trim().toLowerCase() === "no assessment yet"));
   const missing = config.data?.fields.find(
     (field) =>
       field.required &&
@@ -488,7 +603,9 @@ export function QueueEditor({
           ? "This plant has no linked OTCA / PASS record waiting for a COTA stage."
           : "There are no OTCA / PASS records waiting for a COTA stage."
         : missing
-          ? "No options are available for " + missing.label + "."
+          ? state.stage === "connection" && state.plant && missing.key === "studyId"
+            ? "Link a SIS/FS report to this plant before adding a requirement."
+            : "No options are available for " + missing.label + "."
           : null;
   const overlayClass = besidePlant ? "overlay plant-linked-overlay"
     : state.plant ? "overlay plant-activity-overlay" : "overlay";
@@ -533,12 +650,25 @@ export function QueueEditor({
               <Button onClick={() => void config.refetch()}>Try again</Button>
             </p>
           ) : (
-            <form className="plant-form" onSubmit={submit}>
+            <form className="plant-form" onSubmit={submit} onChange={event => {
+              const target: EventTarget = event.target;
+              if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+              const name = target.name;
+              if (!["sisCreatorType", "typeIds", "sisDashUploadingDate", "categoryId"].includes(name)) return;
+              const form = new FormData(event.currentTarget);
+              setFormContext({
+                creator: String(form.get("sisCreatorType") ?? ""),
+                memoTypes: form.getAll("typeIds").map(String),
+                uploaded: Boolean(form.get("sisDashUploadingDate")),
+                category: String(form.get("categoryId") ?? ""),
+              });
+            }}>
               {missingMessage && (
                 <p className="error" role="alert">
                   {missingMessage}
                 </p>
               )}
+              {categoryPending && <p role="status">Select a grid connection requirement category for the uploaded SIS report.</p>}
               <div className="queue-editor-fields">
                 {state.plant && (
                   <div>
@@ -546,7 +676,7 @@ export function QueueEditor({
                     <p>{state.plant.name}</p>
                   </div>
                 )}
-                {config.data.fields.map((field) => fixedProject && field.key === "projectId" ? (
+                {config.data.fields.filter(fieldVisible).map((field) => fixedProject && field.key === "projectId" ? (
                   <div key={field.key}>
                     <strong>TDP mother project</strong>
                     <p>{state.projectName || "Unnamed TDP project"}</p>
@@ -567,14 +697,33 @@ export function QueueEditor({
                   />
                 ))}
               </div>
-              {(error || mutation.isError) && (
-                <p className="error" role="alert">
-                  {error ||
-                    (mutation.error instanceof ApiError &&
-                    mutation.error.status === 409
-                      ? "A linked record changed or conflicts with an assignment. Refresh and try again."
-                      : "Couldn’t save this assignment. Check the fields and try again.")}
-                </p>
+              {addingRequirements && (
+                <>
+                  {extraRequirements.map((index, position) => (
+                    <fieldset className="plant-entry-section" key={index}>
+                      <legend>Requirement {position + 2}</legend>
+                      <div className="queue-editor-fields">
+                        {config.data.fields.filter(field => requirementFields.includes(field.key)).map(field => (
+                          <InputField
+                            key={field.key}
+                            field={{ ...field, key: field.key + "-" + index }}
+                            initial=""
+                            options={field.lookup ? config.data.options[field.lookup] ?? [] : []}
+                          />
+                        ))}
+                      </div>
+                      <Button onClick={() => setExtraRequirements(rows => rows.filter(row => row !== index))}>
+                        Remove requirement
+                      </Button>
+                    </fieldset>
+                  ))}
+                  <div>
+                    <Button disabled={mutation.isPending || extraRequirements.length >= 49}
+                      onClick={() => setExtraRequirements(rows => [...rows, (rows.at(-1) ?? 0) + 1])}>
+                      Add another requirement
+                    </Button>
+                  </div>
+                </>
               )}
               <div className="plant-form-actions">
                 <Button onClick={close} disabled={mutation.isPending}>
@@ -587,6 +736,15 @@ export function QueueEditor({
                 >
                   {mutation.isPending ? "Saving…" : "Save assignment"}
                 </Button>
+                {(error || mutation.isError) && (
+                  <p className="error queue-save-error" role="alert">
+                  {error ||
+                    (mutation.error instanceof ApiError &&
+                    mutation.error.status === 409
+                      ? "A linked record changed or conflicts with an assignment. Refresh and try again."
+                      : "Couldn’t save this assignment. Check the fields and try again.")}
+                  </p>
+                )}
               </div>
             </form>
           )}
@@ -724,6 +882,39 @@ function TdpDetails({
   );
 }
 
+function GridRequirements({ study, edit }: { study: QueueRow; edit: (state: EditorState) => void }) {
+  return (
+    <section>
+      <div className="queue-panel-heading">
+        <h3>Grid connection requirements</h3>
+        <Button onClick={() => edit({ stage: "connection", studyId: study.id })}>Add requirement</Button>
+      </div>
+      {study.category?.categories && <p>Category · {study.category.categories}</p>}
+      {study.connectionRequirementByStudy?.length ? (
+        <ul>
+          {study.connectionRequirementByStudy.map(requirement => {
+            const component = requirement.component;
+            const project = component?.project;
+            const name = [project?.name, component?.name].filter(Boolean).join(" / ");
+            return (
+              <li className="queue-component" key={requirement.id}>
+                <div className="queue-panel-heading">
+                  <strong>{string(requirement, "detailsOfGridConnectionRequirements") || "Connection requirement"}</strong>
+                  <Button onClick={() => edit({ stage: "connection", row: requirement })}>Edit</Button>
+                </div>
+                {name && <p>TDP component{" "}{project?.id ? (
+                  <DetailLink to={"/tdp-projects?" + new URLSearchParams({ record: project.id })}>{name}</DetailLink>
+                ) : name}</p>}
+                {component?.etc && <p>Component ETC {displayDate(component.etc)}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p>No requirements recorded.</p>}
+    </section>
+  );
+}
+
 export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
   const user = useOutletContext<User>();
   const [params, setParams] = useSearchParams();
@@ -734,6 +925,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
     : (activityTabs.find((tab) => tab.id === params.get("tab"))?.id ?? "pass");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState({ column: 0, ascending: true });
   const [filter, setFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditorState | null>(null);
   const [notice, setNotice] = useState("");
@@ -786,7 +978,7 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
       ? row.name || "Unnamed TDP project"
       : stageEntry(kind, row).reference;
   const term = search.trim().toLowerCase();
-  const rows = records.filter(
+  const matches = records.filter(
     (row) =>
       (!filter || statusOf(kind, row) === filter) &&
       (!term ||
@@ -796,9 +988,27 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
           ...(row.plants ?? []).map((link) => link.target.name),
         ].some((value) => value?.toLowerCase().includes(term))),
   );
+  const today = useManilaToday();
+  function sortValue(row: QueueRow): string | number | null {
+    if (sort.column === 0) return title(row);
+    if (sort.column === 1) return row.engineer?.name ?? null;
+    if (sort.column === 2) return statusOf(kind, row);
+    const { start, due, clock } = schedule(kind, row, today);
+    return [start, due, clock.days, clock.label][sort.column - 3] ?? null;
+  }
+  const rows = tdpOnly ? matches : matches
+    .map(row => ({ row, value: sortValue(row) }))
+    .sort((a, b) => {
+      if (a.value == null) return b.value == null ? 0 : 1;
+      if (b.value == null) return -1;
+      const order = typeof a.value === "number" && typeof b.value === "number"
+        ? a.value - b.value
+        : String(a.value).localeCompare(String(b.value), "en-PH", { numeric: true, sensitivity: "base" });
+      return sort.ascending ? order : -order;
+    })
+    .map(({ row }) => row);
   const totalPages = Math.max(1, Math.ceil(rows.length / perPage));
   const currentPage = Math.min(page, totalPages);
-  const today = useManilaToday();
   if (legacyTdpRoute)
     return (
       <Navigate
@@ -947,15 +1157,22 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
             <table className="work-table">
               <thead>
                 <tr>
-                  {(tdpOnly ? ["Mother project", "Grid area", "ERC status", "Estimated completion", "Project components", "Actions"] : columns).map((label, index) => (
-                    <th key={label} scope="col">
-                      {index === 1 && kind === "tdp"
-                        ? "Grid area"
-                        : index === 2
-                          ? tab.status
-                          : label}
-                    </th>
-                  ))}
+                  {(tdpOnly ? ["Mother project", "Grid area", "ERC status", "Estimated completion", "Project components", "Actions"] : columns).map((label, index) => {
+                    const heading = index === 2 ? tab.status : label;
+                    if (tdpOnly || label === "Actions") return <th key={label} scope="col">{heading}</th>;
+                    const active = sort.column === index;
+                    const Icon = active ? (sort.ascending ? ArrowUp : ArrowDown) : ArrowUpDown;
+                    return (
+                      <th key={label} scope="col" aria-sort={active ? (sort.ascending ? "ascending" : "descending") : undefined}>
+                        <button type="button" className="queue-sort-column" onClick={() => {
+                          setSort(current => ({ column: index, ascending: current.column !== index || !current.ascending }));
+                          setPage(1);
+                        }}>
+                          {heading} <Icon size={13} aria-hidden="true" />
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -1076,63 +1293,10 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
           clock={schedule(kind, selection, today).clock}
           close={() => setRecord(null)}
         >
-          {kind === "sis-fs" && (
-            <section>
-              <div className="queue-panel-heading">
-                <h3>Grid connection requirements</h3>
-                <Button
-                  onClick={() => {
-                    setEditing({ stage: "connection", studyId: selection.id });
-                    setRecord(null);
-                  }}
-                >
-                  Add requirement
-                </Button>
-              </div>
-              {selection.connectionRequirementByStudy?.length ? (
-                <ul>
-                  {selection.connectionRequirementByStudy.map((requirement) => (
-                    <li className="queue-component" key={requirement.id}>
-                      <div className="queue-panel-heading">
-                        <strong>
-                          {[
-                            requirement.component?.project?.name,
-                            requirement.component?.name,
-                          ]
-                            .filter(Boolean)
-                            .join(" / ") || "Connection requirement"}
-                        </strong>
-                        <Button
-                          onClick={() => {
-                            setEditing({
-                              stage: "connection",
-                              row: requirement,
-                            });
-                            setRecord(null);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                      </div>
-                      {string(
-                        requirement,
-                        "detailsOfGridConnectionRequirements",
-                      ) && (
-                        <p>
-                          {string(
-                            requirement,
-                            "detailsOfGridConnectionRequirements",
-                          )}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>No requirements recorded.</p>
-              )}
-            </section>
-          )}
+          {kind === "sis-fs" && <GridRequirements study={selection} edit={state => {
+            setEditing(state);
+            setRecord(null);
+          }} />}
         </Details>
       )}
       {activeEditor && (
@@ -1159,8 +1323,8 @@ export function WorkQueue({ tdpOnly = false }: { tdpOnly?: boolean }) {
 }
 
 export function QueuePreview({
-  stage, id, user, close, besidePlant = false,
-}: { stage: Tab; id: string; user: User; close: () => void; besidePlant?: boolean }) {
+  stage, id, user, close, besidePlant = false, editable = besidePlant,
+}: { stage: Tab; id: string; user: User; close: () => void; besidePlant?: boolean; editable?: boolean }) {
   const today = useManilaToday();
   const [editing, setEditing] = useState<EditorState | null>(null);
   const [saved, setSaved] = useState(false);
@@ -1205,29 +1369,17 @@ export function QueuePreview({
   if (stage === "tdp") return <TdpDetails row={row} today={today} close={close} edit={setEditing} besidePlant={besidePlant} />;
   return (
     <Details row={stageEntry(stage, row)} clock={schedule(stage, row, today).clock}
-      description={stageLabel(stage) + " record"} close={close} besidePlant={besidePlant}>
-      {besidePlant && (
-        <section>
+      description={stageLabel(stage) + " record"} close={close} besidePlant={besidePlant}
+      actions={editable && (
+        <section className="activity-preview-actions" aria-label="Activity actions">
           <Button onClick={() => {
             setSaved(false);
             setEditing({ stage, row });
           }}>Edit activity</Button>
           {saved && <p className="plant-message" role="status">Activity saved.</p>}
         </section>
-      )}
-      {stage === "sis-fs" && !!row.connectionRequirementByStudy?.length && (
-        <section>
-          <h3>Grid connection requirements</h3>
-          <ul>
-            {row.connectionRequirementByStudy.map(requirement => (
-              <li key={requirement.id}>
-                <strong>{[requirement.component?.project?.name, requirement.component?.name].filter(Boolean).join(" / ") || "Connection requirement"}</strong>
-                <p>{string(requirement, "detailsOfGridConnectionRequirements")}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      )}>
+      {stage === "sis-fs" && <GridRequirements study={row} edit={setEditing} />}
     </Details>
   );
 }

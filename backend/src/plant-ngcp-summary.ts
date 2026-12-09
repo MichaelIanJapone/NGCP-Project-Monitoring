@@ -53,8 +53,13 @@ export async function summarizeNgcpLocations(tx: Database, where: Prisma.PlantWh
   }
   const byName = ([a]: [string | null, unknown], [b]: [string | null, unknown]) =>
     a === null ? Number(b !== null) : b === null ? -1 : a.localeCompare(b, 'en-PH', { numeric: true });
-  return [...regions].sort(byName).map(([region, { districts, ...total }]) => ({
-    region, ...total,
-    districts: [...districts].sort(byName).map(([district, subtotal]) => ({ district, ...subtotal })),
-  }));
+  return [...Object.values(ngcpRegions), null].flatMap(region => {
+    const entry = regions.get(region);
+    if (!entry) return [];
+    const { districts, ...total } = entry;
+    return [{
+      region, ...total,
+      districts: [...districts].sort(byName).map(([district, subtotal]) => ({ district, ...subtotal })),
+    }];
+  });
 }

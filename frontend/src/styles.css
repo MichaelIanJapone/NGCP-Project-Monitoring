@@ -300,6 +300,15 @@ p {
   gap: 0.65rem;
   align-items: center;
 }
+.capacity-chart-total {
+  margin: 0.2rem 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.capacity-chart-total strong {
+  color: var(--ink, inherit);
+  font-variant-numeric: tabular-nums;
+}
 .overview-capacity-plot {
   min-width: 0;
   height: 260px;

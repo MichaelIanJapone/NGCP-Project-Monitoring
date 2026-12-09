@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { Details, entry, type Row } from "./activities";
 import { Button } from "./components/ui/button";
 import {
@@ -12,6 +14,11 @@ import { api, type User } from "./lib/api";
 
 type Queue = { pass: Row[]; cota: Row[]; studies: Row[]; memos: Row[] };
 type Stage = "pass" | "cota" | "sis-fs" | "memos";
+const summaryViews = [
+  { id: "sis-fs", label: "SIS" },
+  { id: "cota", label: "COTA" },
+  { id: "memos", label: "Memo" },
+] as const;
 const stages = [
   { key: "pass", stage: "pass", label: "OTCA / PASS" },
   { key: "cota", stage: "cota", label: "COTA" },
@@ -72,7 +79,7 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
       : dueFrom(item.start, clock.limit, item.stop, item.resume, today);
   const deadline =
     stage === "pass" ? recordedDeadline(due, today, finished) : clock;
-  const paused = !finished && deadline.label === "Paused";
+  const paused = !finished && (deadline.label === "Paused" || deadline.label === "Stop Time");
   const review = !finished && !paused && /^under review$/i.test(status);
   const approval = !finished && !paused && /^pending approval$/i.test(status);
   const reviewDate =
@@ -135,18 +142,100 @@ function assignment(row: Row, stage: Stage, label: string, today: string) {
   };
 }
 
+function ActivitySummary({ label, rows, section }: {
+  label: string;
+  rows: ReturnType<typeof assignment>[];
+  section: string;
+}) {
+  type Totals = { counts: Map<string, number>; total: number };
+  const totals = (): Totals => ({ counts: new Map(), total: 0 });
+  function increment(target: Totals, status: string) {
+    target.counts.set(status, (target.counts.get(status) ?? 0) + 1);
+    target.total++;
+  }
+  const grandTotal = totals();
+  const sections = new Map<string, Totals & { engineers: Map<string, Totals & { name: string }> }>();
+  for (const row of rows) {
+    const engineer = row.item.engineer;
+    const name = engineer?.name || "Unassigned";
+    const groups = [...new Set(engineer?.group ?? [])].sort();
+    const group = section || groups.join(" / ") || "No section";
+    const key = engineer?.id ?? name;
+    let status = row.paused ? row.deadline.label : row.status || "Not recorded";
+    if (row.stage === "sis-fs") {
+      if (/^(completed|transmitted to rra)$/i.test(row.status)) {
+        status = row.item.release || /^transmitted to rra$/i.test(row.status)
+          ? "Transmitted to RRA"
+          : "Completed";
+      } else if (/^queued(?: sis)?$/i.test(row.status)) {
+        status = "Queued";
+      } else if (row.paused || /^(ongoing(?: sis| assessment)?|under review|pending approval)$/i.test(row.status)) {
+        status = "Ongoing";
+      }
+    }
+    const groupTotals = sections.get(group) ?? { ...totals(), engineers: new Map() };
+    const engineerTotals = groupTotals.engineers.get(key) ?? { ...totals(), name };
+    increment(grandTotal, status);
+    increment(groupTotals, status);
+    increment(engineerTotals, status);
+    groupTotals.engineers.set(key, engineerTotals);
+    sections.set(group, groupTotals);
+  }
+  const standardStatuses = label === "SIS" ? ["Completed", "Transmitted to RRA", "Ongoing", "Queued"] : [];
+  const statuses = [
+    ...standardStatuses,
+    ...[...grandTotal.counts.keys()]
+      .filter(status => !standardStatuses.includes(status))
+      .sort((a, b) => a.localeCompare(b)),
+  ];
+  const cells = (value: Totals) => (
+    <>
+      {statuses.map(status => <td key={status}>{value.counts.get(status) ?? 0}</td>)}
+      <td>{value.total}</td>
+    </>
+  );
+  return (
+    <div className="workload-report" role="region" aria-label={label + " summary"} tabIndex={0}>
+      <table>
+        <caption className="sr-only">{label} by section and engineer</caption>
+        <thead><tr>
+          <th scope="col">Section / Engineer</th>
+          {statuses.map(status => <th key={status} scope="col">{status}</th>)}
+          <th scope="col">Total</th>
+        </tr></thead>
+        {[...sections.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([group, value]) => (
+          <tbody key={group}>
+            <tr className="workload-report-subtotal"><th scope="row">{group}</th>{cells(value)}</tr>
+            {[...value.engineers.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, engineer]) => (
+              <tr key={key}><th className="workload-report-engineer" scope="row">{engineer.name}</th>{cells(engineer)}</tr>
+            ))}
+          </tbody>
+        ))}
+        <tfoot><tr><th scope="row">Total</th>{cells(grandTotal)}</tr></tfoot>
+      </table>
+    </div>
+  );
+}
+
 export function WorkloadAttention({
   user,
   today,
   engineerId,
   personnelId,
+  overviewContainer,
+  summaryContainer,
 }: {
   user: User;
   today: string;
   engineerId?: string;
   personnelId?: string;
+  overviewContainer: HTMLDivElement | null;
+  summaryContainer: HTMLDivElement | null;
 }) {
   const [filter, setFilter] = useState<Filter | null>(null);
+  const [search, setSearch] = useState("");
+  const [activityType, setActivityType] = useState<Stage | "">("");
+  const [view, setView] = useState<(typeof summaryViews)[number]>(summaryViews[0]);
   const [section, setSection] = useState("");
   const [visible, setVisible] = useState<Partial<Record<Lane, number>>>({});
   const [selection, setSelection] = useState<{ id: string; stage: Stage; edit: boolean } | null>(null);
@@ -191,8 +280,16 @@ export function WorkloadAttention({
     trigger.setAttribute("data-active-work", "");
     setSelection({ id, stage, edit });
   }
-  const rows = assignments.filter((row) =>
-    !filter || row.flags[filter],
+  const searchTerm = search.trim().toLowerCase();
+  const matchingType = assignments.filter(row => !activityType || row.stage === activityType);
+  const rows = matchingType.filter(({ item, flags, label, status }) =>
+    (!filter || flags[filter]) && (!searchTerm || [
+      item.reference,
+      item.engineer?.name,
+      label,
+      status,
+      ...(item.plants ?? []).map(({ target }) => target.name),
+    ].some(value => value?.toLowerCase().includes(searchTerm))),
   );
   const urgency = (row: (typeof rows)[number]) =>
     row.flags.overdue
@@ -219,62 +316,99 @@ export function WorkloadAttention({
       aria-label="Workload dashboard"
       aria-busy={queue.isPending}
     >
-      <div className="workload-section-heading">
-        <h2>
-          {user.role === "ENGINEER" ? "My workload" : engineerId || personnelId ? "Engineer workload dashboard" : "Assignment overview"}
-        </h2>
-        {user.role === "MANAGER" && !engineerId && !personnelId && (
-          <select
-            aria-label="Workload section"
-            value={section}
-            onChange={(event) => {
-              setSection(event.target.value);
-              setVisible({});
-            }}
+      {overviewContainer && createPortal(
+        <section className="work-card workload-overview" aria-label="Assignment overview" aria-busy={queue.isPending}>
+          <div className="workload-section-heading">
+            <h2>
+              {user.role === "ENGINEER" ? "My workload" : engineerId || personnelId ? "Engineer workload dashboard" : "Assignment overview"}
+            </h2>
+            {user.role === "MANAGER" && !engineerId && !personnelId && (
+              <select
+                aria-label="Workload section"
+                value={section}
+                onChange={(event) => {
+                  setSection(event.target.value);
+                  setVisible({});
+                }}
+              >
+                <option value="">All sections</option>
+                <option>Section 1</option>
+                <option>Section 2</option>
+              </select>
+            )}
+          </div>
+          <div
+            className="workload-counts"
+            role="group"
+            aria-label="Assignment filters"
           >
-            <option value="">All sections</option>
-            <option>Section 1</option>
-            <option>Section 2</option>
-          </select>
-        )}
-      </div>
-      <div
-        className="workload-counts"
-        role="group"
-        aria-label="Assignment filters"
-      >
-        {counts.map(({ key, label }) => (
-          <button
-            type="button"
-            key={key}
-            aria-pressed={filter === key}
-            disabled={!queue.data}
-            onClick={() => {
-              setFilter(filter === key ? null : key);
-              setVisible({});
-            }}
-          >
-            <span>{label}</span>
-            <strong>
-              {queue.data
-                ? assignments.filter((row) => row.flags[key]).length
-                : "—"}
-            </strong>
-          </button>
-        ))}
-      </div>
+            {counts.map(({ key, label }) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={filter === key}
+                disabled={!queue.data}
+                onClick={() => {
+                  setFilter(filter === key ? null : key);
+                  setVisible({});
+                }}
+              >
+                <span>{label}</span>
+                <strong>
+                  {queue.data
+                    ? matchingType.filter((row) => row.flags[key]).length
+                    : "—"}
+                </strong>
+              </button>
+            ))}
+          </div>
+        </section>,
+        overviewContainer,
+      )}
+      {summaryContainer && createPortal(
+        <section className="work-card" aria-label="Activity summaries">
+          <div className="workload-section-heading"><h2>Activity summaries</h2></div>
+          <div className="workload-summary-views" role="group" aria-label="Activity summary type">
+            {summaryViews.map(option => (
+              <Button key={option.id} disabled={!queue.isSuccess} aria-pressed={view.id === option.id}
+                onClick={() => setView(option)}>
+                {option.label}
+              </Button>
+            ))}
+          </div>
+          {queue.isSuccess && (
+            <ActivitySummary label={view.label} rows={assignments.filter(row => row.stage === view.id)} section={section} />
+          )}
+        </section>,
+        summaryContainer,
+      )}
       <div className="workload-section-heading workload-attention-heading">
+        <div className="workload-board-title">
         <h3>Assignment board</h3>
-        {filter && (
-          <Button
-            onClick={() => {
-              setFilter(null);
+        <div className="queue-tabs workload-activity-types" role="group" aria-label="Activity type">
+          {([{ stage: "", label: "All" }, ...stages] as const).map(({ stage, label }) => (
+            <Button key={stage} aria-pressed={activityType === stage} onClick={() => {
+              setActivityType(stage);
+              setVisible({});
+            }}>
+              {label}
+            </Button>
+          ))}
+        </div>
+        </div>
+        <label className="directory-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search assignments"
+            placeholder="Search assignments"
+            value={search}
+            onChange={event => {
+              setSearch(event.target.value);
               setVisible({});
             }}
-          >
-            Clear filter
-          </Button>
-        )}
+          />
+        </label>
       </div>
       {queue.isPending ? (
         <p className="work-empty" role="status">
@@ -285,6 +419,8 @@ export function WorkloadAttention({
           Couldn’t load workload counts.
           <Button onClick={() => void queue.refetch()}>Try again</Button>
         </div>
+      ) : (searchTerm || activityType) && !rows.length ? (
+        <p className="work-empty" role="status">No assignments match your filters.</p>
       ) : (
         <div className="workload-board" role="region" aria-label="Assignment board" tabIndex={0}>
           {lanes.map(({ key, label }) => {

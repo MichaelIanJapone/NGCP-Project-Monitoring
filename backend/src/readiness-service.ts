@@ -7,7 +7,9 @@ export function schedule(cod: Date | null, etc: Date | null) {
   return { monthGap, scheduleStatus: monthGap > 0 ? 'MISMATCHED' : 'ALIGNED' } as const;
 }
 export function timeline(plant: PlantReadiness) {
-  const isFullyGridReady = plant.otcaByPlants.some(({ owner }) =>
+  const importedGridReady = plant.legacyId != null &&
+    /^fully grid[- ]ready$/i.test(plant.planningRiskStatus?.trim() ?? '');
+  const isFullyGridReady = importedGridReady || plant.otcaByPlants.some(({ owner }) =>
     /^(embedded(?: connection)?|tap(?: connection)?|(?:thru|through)(?: non[- ]ngcp substation(?: connection)?)?)$/i.test(owner.methodOfConnection?.trim() ?? ''),
   ) || plant.studyByPlants.some(({ owner }) =>
     /^no grid (?:project )?require(?:d|ment)$/i.test(owner.category?.categories?.trim() ?? ''),
@@ -46,6 +48,7 @@ export function timeline(plant: PlantReadiness) {
   return (schedules.length ? schedules : [null]).map(component => ({
     plantId: plant.id, plantName: plant.name, componentId: component?.componentId ?? null,
     company: plant.company, ratedCapacityMw: plant.ratedMwacCapacityAsPerDoeFile,
+    plantType: plant.type?.plantType ?? null,
     componentName: component?.componentName ?? null, doeTargetCod: plant.doeTargetCod?.toISOString().slice(0, 10) ?? null,
     fromInterimMemo: component?.fromInterimMemo ?? false,
     effectiveCod: plant.effectiveCod?.toISOString().slice(0, 10) ?? null,
@@ -93,7 +96,7 @@ function accumulate(counts: ReturnType<typeof summarize>, plant: PlantReadiness)
   if (plant.memoByPlants.length > 0) counts.interimCoveredPlants++;
   const rows = timeline(plant);
   if (rows.some(row => row.isFullyGridReady)) counts.fullyGridReadyPlants++;
-  if (rows.every(row => row.tpdcEtc === null)) counts.unassessedPlants++;
+  else if (rows.every(row => row.tpdcEtc === null)) counts.unassessedPlants++;
   if (rows.some(row => row.scheduleStatus === 'MISMATCHED')) {
     if (!plant.memoByPlants.length) counts.mismatchedPlants++;
   }

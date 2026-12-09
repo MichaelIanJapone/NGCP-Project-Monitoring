@@ -18,6 +18,7 @@ describe('readiness', () => {
   it('counts one plant with multiple components and independent interim coverage', () => {
     const counts = summarize([{
       id: 'plant', name: 'Plant', company: null, type: null, ratedMwacCapacityAsPerDoeFile: 28.6, doeTargetCod: new Date("2030-01-01"), effectiveCod: cod, memoByPlants: [{ owner: { id: 'memo', title: 'Interim request', detailsOfApprovedInterimConnection: 'Temporary connection', estimatedTargetCompletionOfInterimConnection: early, memoCopyLink: null } }],
+      legacyId: null, planningRiskStatus: null,
       otcaByPlants: [{ owner: { methodOfConnection: 'Embedded Connection' } }],
       studyByPlants: [{ owner: { category: { categories: 'No grid project required' }, connectionRequirementByStudy: [
         { component: { id: 'early', name: 'Early', etc: early }, detailsOfGridConnectionRequirements: null },
@@ -32,14 +33,16 @@ describe('readiness', () => {
   });
 
   it('qualifies either connection rule independently, even without an ETC', () => {
-    const plant = { id: 'plant', name: 'Plant', company: null, type: null, ratedMwacCapacityAsPerDoeFile: null, doeTargetCod: null, effectiveCod: null, memoByPlants: [] };
+    const plant = { id: 'plant', name: 'Plant', company: null, type: null, ratedMwacCapacityAsPerDoeFile: null, doeTargetCod: null, effectiveCod: null, memoByPlants: [], legacyId: null, planningRiskStatus: null };
     const category = (categories: string) => ({ owner: { category: { categories }, connectionRequirementByStudy: [] } });
     const otca = (methodOfConnection: string) => ({ owner: { methodOfConnection } });
     expect(summarize([
       { ...plant, otcaByPlants: [otca('Through Non-NGCP Substation')], studyByPlants: [] },
       { ...plant, id: 'category', otcaByPlants: [otca('Direct Connection')], studyByPlants: [category('No Grid Requirement')] },
       { ...plant, id: 'direct', otcaByPlants: [otca('Direct Connection')], studyByPlants: [category('No assessment yet')] },
-    ]).fullyGridReadyPlants).toBe(2);
+      { ...plant, id: 'imported', legacyId: 1, planningRiskStatus: 'Fully Grid-Ready', otcaByPlants: [], studyByPlants: [] },
+      { ...plant, id: 'manual', planningRiskStatus: 'Fully Grid-Ready', otcaByPlants: [], studyByPlants: [] },
+    ])).toMatchObject({ fullyGridReadyPlants: 3, unassessedPlants: 2 });
   });
 });
 

@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
 import type { PlantInput } from "../lib/plant-import";
 import { Button } from "./ui/button";
@@ -6,6 +8,7 @@ import { Button } from "./ui/button";
 type Choice = { id: string; label: string | null };
 type Options = {
   types: { id: string; plantType: string | null }[];
+  locationDirectory: { combined: string | null; municipality: string | null; province: string | null }[];
   locations: {
     id: string;
     combined: string | null;
@@ -23,11 +26,14 @@ type Options = {
 
 export type ManualPlantInput = PlantInput & {
   typeId?: string;
+  plantTypeName?: string;
   locationIds?: string[];
+  location?: { municipality: string; province: string };
   completionPercent?: number;
   latestCod?: string;
   includedInDoeTaskForce200Projects?: string;
   geaId?: string;
+  geaStatusName?: string;
   doeStatus?: string;
   connectionStatusId?: string;
   groupImplementor?: string;
@@ -38,11 +44,15 @@ export function readPlantEntry(fields: FormData): ManualPlantInput {
     String(fields.get(name) ?? "").trim() || undefined;
   const number = (name: string) =>
     value(name) === undefined ? undefined : Number(value(name));
+  const municipality = value("municipality");
+  const province = value("province");
   return {
     name: value("name") ?? "",
     company: value("company"),
     typeId: value("typeId"),
+    plantTypeName: value("plantTypeName"),
     locationIds: fields.getAll("locationIds").map(String),
+    location: municipality || province ? { municipality: municipality ?? "", province: province ?? "" } : undefined,
     ratedMwacCapacityAsPerDoeFile: number("capacity"),
     doeTargetCod: value("doeTargetCod"),
     plantStatus: value("plantStatus"),
@@ -52,6 +62,7 @@ export function readPlantEntry(fields: FormData): ManualPlantInput {
       "includedInDoeTaskForce200Projects",
     ),
     geaId: value("geaId"),
+    geaStatusName: value("geaStatusName"),
     doeStatus: value("doeStatus"),
     connectionStatusId: value("connectionStatusId"),
     groupImplementor: value("groupImplementor"),
@@ -111,14 +122,134 @@ export function usePlantEntryOptions(userId: string, enabled: boolean) {
   });
 }
 
+export function editablePlantLocation(locations: Options["locations"], ids: string[]) {
+  return ids.map(id => locations.find(row => row.id === id))
+    .find(row => row?.municipality || row?.province);
+}
+
+function PlantLocationEntry({ locations, primary }: {
+  locations: Options["locationDirectory"];
+  primary?: Options["locations"][number];
+}) {
+  const [search, setSearch] = useState([primary?.municipality, primary?.province].filter(Boolean).join(", "));
+  const [searching, setSearching] = useState(false);
+  const [municipality, setMunicipality] = useState(primary?.municipality ?? "");
+  const [province, setProvince] = useState(primary?.province ?? "");
+  const term = search.trim().toLowerCase();
+  const matches = new Map<string, { municipality: string; province: string; label: string }>();
+  if (searching && term) {
+    for (const location of locations) {
+      const city = location.municipality?.trim() ?? "";
+      const region = location.province?.trim() ?? "";
+      const label = [city, region].filter(Boolean).join(", ");
+      if (!label || ![label, location.combined].some(value => value?.toLowerCase().includes(term))) continue;
+      matches.set(label.toLowerCase(), { municipality: city, province: region, label });
+      if (matches.size === 8) break;
+    }
+  }
+  return (
+    <>
+      <label>
+        Location
+        <input type="search" value={search} placeholder="Search by city, municipality, or province"
+          autoComplete="off" onChange={event => {
+            setSearch(event.target.value);
+            setSearching(true);
+          }} />
+      </label>
+      {searching && term && (matches.size ? (
+        <ul className="plant-location-matches" aria-label="Matching locations">
+          {[...matches.entries()].map(([key, location]) => (
+            <li key={key}>
+              <Button onClick={() => {
+                setSearch(location.label);
+                setMunicipality(location.municipality);
+                setProvince(location.province);
+                setSearching(false);
+              }}>{location.label}</Button>
+            </li>
+          ))}
+        </ul>
+      ) : <p role="status">No matching saved location. Enter the city and province below.</p>)}
+      <div className="plant-form-grid">
+        <label>City / Municipality<input name="municipality" value={municipality} maxLength={255}
+          onChange={event => setMunicipality(event.target.value)} /></label>
+        <label>Province<input name="province" value={province} maxLength={255}
+          onChange={event => setProvince(event.target.value)} /></label>
+      </div>
+    </>
+  );
+}
+
+function NamedChoiceField({ name, label, choices, initial = "" }: {
+  name: string;
+  label: string;
+  choices: (string | null)[];
+  initial?: string;
+}) {
+  const [value, setValue] = useState(initial);
+  const [menu, setMenu] = useState<"all" | "matches" | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const list = name + "-suggestions";
+  const term = menu === "matches" ? value.trim().toLowerCase() : "";
+  const options = [...new Set(choices)].filter((choice): choice is string =>
+    Boolean(choice?.trim() && choice.toLowerCase().includes(term)),
+  );
+  return (
+    <div className="plant-named-choice" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null);
+    }} onKeyDown={event => {
+      if (event.key === "Escape" && menu) {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenu(null);
+        input.current?.focus();
+      }
+    }}>
+      <label htmlFor={name}>{label}</label>
+      <div className="plant-named-choice-control">
+        <input ref={input} id={name} name={name} value={value} maxLength={255} autoComplete="off"
+          onChange={event => {
+            setValue(event.target.value);
+            setMenu("matches");
+          }}
+          onKeyDown={event => {
+            if (event.key === "ArrowDown" && !menu) {
+              event.preventDefault();
+              setMenu("all");
+            }
+          }} />
+        <Button aria-label={`Browse ${label.toLowerCase()} options`} aria-expanded={menu !== null} aria-controls={list}
+          onClick={() => setMenu(menu === "all" ? null : "all")}>
+          <ChevronDown size={16} aria-hidden="true" />
+        </Button>
+      </div>
+      {menu && (
+        <ul id={list} className="plant-location-matches plant-named-choice-menu" aria-label={`${label} options`}>
+          {options.map(option => (
+            <li key={option}><Button onClick={() => {
+              setValue(option);
+              setMenu(null);
+              input.current?.focus();
+            }}>{option}</Button></li>
+          ))}
+          {!options.length && <li className="plant-message">No saved match. You can save your typed value.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function PlantEntryFields({
   query,
   initial = {},
   locationIds = [],
+  calculatedCod,
 }: {
   query: ReturnType<typeof usePlantEntryOptions>;
   initial?: Record<string, string>;
   locationIds?: string[];
+  calculatedCod?: string | null;
 }) {
   if (query.isPending) return <p role="status">Loading plant entry options…</p>;
   if (query.isError)
@@ -129,6 +260,8 @@ export function PlantEntryFields({
       </p>
     );
   const options = query.data;
+  const primary = editablePlantLocation(options.locations, locationIds);
+  const otherLocationIds = locationIds.filter(id => id !== primary?.id);
   return (
     <>
       <fieldset className="plant-entry-section">
@@ -152,15 +285,9 @@ export function PlantEntryFields({
           />
         </label>
         <div className="plant-form-grid">
-          <SelectField
-            name="typeId"
-            initial={initial.typeId}
-            label="Plant type"
-            choices={options.types.map((row) => ({
-              id: row.id,
-              label: row.plantType,
-            }))}
-          />
+          <NamedChoiceField name="plantTypeName" label="Plant type"
+            initial={options.types.find(row => row.id === initial.typeId)?.plantType ?? ""}
+            choices={options.types.map(row => row.plantType)} />
           <label>
             Rated capacity (MWac)
             <input
@@ -173,36 +300,34 @@ export function PlantEntryFields({
             />
           </label>
         </div>
-        <fieldset className="plant-location-options">
-          <legend>Plant locations</legend>
-          {options.locations.length ? (
+        <PlantLocationEntry locations={options.locationDirectory ?? []} primary={primary} />
+        {!!otherLocationIds.length && <fieldset className="plant-location-options">
+          <legend>Other linked locations</legend>
             <div>
-              {options.locations.map((location) => (
-                <label key={location.id}>
+              {otherLocationIds.map(id => {
+                const location = options.locations.find(row => row.id === id);
+                return <label key={id}>
                   <input
                     type="checkbox"
                     name="locationIds"
-                    value={location.id}
-                    defaultChecked={locationIds.includes(location.id)}
+                    value={id}
+                    defaultChecked
                   />
                   <span>
-                    {location.combined ||
+                    {location?.combined ||
                       [
-                        location.municipality,
-                        location.province,
-                        location.region,
+                        location?.municipality,
+                        location?.province,
+                        location?.region,
                       ]
                         .filter(Boolean)
                         .join(", ") ||
                       "Unnamed location"}
                   </span>
-                </label>
-              ))}
+                </label>;
+              })}
             </div>
-          ) : (
-            <p>No locations are configured.</p>
-          )}
-        </fieldset>
+        </fieldset>}
       </fieldset>
       <fieldset className="plant-entry-section">
         <legend>Schedule and progress</legend>
@@ -218,9 +343,10 @@ export function PlantEntryFields({
           <label>
             Latest COD
             <input
-              name="latestCod"
+              name={calculatedCod === undefined ? "latestCod" : undefined}
               type="month"
-              defaultValue={initial.latestCod}
+              defaultValue={calculatedCod === undefined ? initial.latestCod : calculatedCod?.slice(0, 7)}
+              readOnly={calculatedCod !== undefined}
             />
           </label>
           <SelectField
@@ -251,15 +377,9 @@ export function PlantEntryFields({
             label="Included in DOE Task Force 200"
             choices={options.taskForceOptions}
           />
-          <SelectField
-            name="geaId"
-            initial={initial.geaId}
-            label="GEA status"
-            choices={options.geaStatuses.map((row) => ({
-              id: row.id,
-              label: row.geaStatus,
-            }))}
-          />
+          <NamedChoiceField name="geaStatusName" label="GEA status"
+            initial={options.geaStatuses.find(row => row.id === initial.geaId)?.geaStatus ?? ""}
+            choices={options.geaStatuses.map(row => row.geaStatus)} />
           <SelectField
             name="doeStatus"
             initial={initial.doeStatus}

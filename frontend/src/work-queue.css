@@ -58,6 +58,44 @@
   gap: 0.9rem;
   min-width: 0;
 }
+.queue-sort-column {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.queue-sort-column svg {
+  flex-shrink: 0;
+}
+.queue-editor-fields > :has(
+  #queue-field-sisDashUploadingDate,
+  #queue-field-sisReleasedDateToRra,
+  #queue-field-fsStatus
+) {
+  grid-column-start: 1;
+}
+.queue-editor-fields:has(#queue-field-fsStatus) > :has(#queue-field-categoryId) {
+  grid-column: 1 / -1;
+}
+.queue-multiple summary {
+  cursor: pointer;
+  padding: 0.65rem 0;
+}
+
+.queue-plant-options {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  margin-top: 0.5rem;
+}
+
 .queue-multiple {
   grid-column: 1/-1;
 }
@@ -78,6 +116,11 @@
 }
 .queue-editor .plant-form-actions {
   z-index: 1;
+  flex-wrap: wrap;
+}
+.queue-save-error {
+  flex: 0 0 100%;
+  margin: 0;
 }
 @media (max-width: 560px) {
   .queue-editor-fields {

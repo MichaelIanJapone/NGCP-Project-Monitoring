@@ -12,6 +12,7 @@ import {
 import { Button } from "./components/ui/button";
 import {
   PlantEntryFields,
+  editablePlantLocation,
   readPlantEntry,
   usePlantEntryOptions,
 } from "./components/plant-entry-fields";
@@ -48,16 +49,10 @@ type Workload = {
   engineer: Pick<Engineer, "id" | "name">;
   total: number;
   projects: Project[];
-  otherActivities?: {
-    otca: Row[];
-    studies: Row[];
-    memos: Row[];
-    hasMore: boolean;
-  };
 };
 type Profile = Record<string, unknown> & {
   locations: { targetId: string }[];
-  interimCovered: boolean;
+  effectiveCod: string | null;
 };
 const perPage = 12;
 const clock = (item: Entry, today: string) =>
@@ -197,10 +192,10 @@ export function EditPlant({
   );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!baseline || mutation.isPending) return;
+    if (!baseline || !options.data || mutation.isPending) return;
     setError("");
     const data = new FormData(event.currentTarget);
-    const { locationIds = [], ...fields } = readPlantEntry(data);
+    const { locationIds = [], location, plantTypeName, geaStatusName, typeId, geaId, latestCod, ...fields } = readPlantEntry(data);
     if (!fields.name) return setError("Enter a plant name.");
     const changes: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(fields)) {
@@ -215,12 +210,29 @@ export function EditPlant({
     const priorLocations = baseline.locations
       .map((link) => link.targetId)
       .sort();
+    const primary = editablePlantLocation(options.data.locations, baseline.locations.map(link => link.targetId));
+    const sameLocation = (location?.municipality ?? "") === (primary?.municipality?.trim() ?? "") &&
+      (location?.province ?? "") === (primary?.province?.trim() ?? "");
+    if (sameLocation && primary) locationIds.push(primary.id);
+    if (!sameLocation && location) {
+      if (!location.municipality || !location.province)
+        return setError("Enter both a city or municipality and a province.");
+      changes.location = location;
+    }
+    const priorType = options.data.types.find(row => row.id === initial.typeId)?.plantType?.trim();
+    const priorGea = options.data.geaStatuses.find(row => row.id === initial.geaId)?.geaStatus?.trim();
+    if ((plantTypeName ?? "") !== (priorType ?? "")) {
+      if (plantTypeName) changes.plantTypeName = plantTypeName;
+      else changes.typeId = null;
+    }
+    if ((geaStatusName ?? "") !== (priorGea ?? "")) {
+      if (geaStatusName) changes.geaStatusName = geaStatusName;
+      else changes.geaId = null;
+    }
     if (
-      JSON.stringify([...locationIds].sort()) !== JSON.stringify(priorLocations)
+      changes.location || JSON.stringify([...locationIds].sort()) !== JSON.stringify(priorLocations)
     )
       changes.locationIds = locationIds;
-    const interim = data.has("interimCovered");
-    if (interim !== baseline.interimCovered) changes.interimCovered = interim;
     if (!Object.keys(changes).length) return setError("No changes to save.");
     mutation.mutate(changes);
   }
@@ -260,18 +272,9 @@ export function EditPlant({
               <PlantEntryFields
                 query={options}
                 initial={initial}
+                calculatedCod={baseline.effectiveCod ?? null}
                 locationIds={baseline.locations.map((link) => link.targetId)}
               />
-              {ready && (
-                <label className="workload-checkbox">
-                  <input
-                    name="interimCovered"
-                    type="checkbox"
-                    defaultChecked={baseline.interimCovered}
-                  />{" "}
-                  Interim connection coverage
-                </label>
-              )}
               {(error || mutation.isError) && (
                 <p className="error" role="alert">
                   {error ||
@@ -405,6 +408,8 @@ export function EngineerWorkload() {
   const [activity, setActivity] = useState<Entry | null>(null);
   const [notice, setNotice] = useState("");
   const [addingPersonnel, setAddingPersonnel] = useState(false);
+  const [summaryContainer, setSummaryContainer] = useState<HTMLDivElement | null>(null);
+  const [overviewContainer, setOverviewContainer] = useState<HTMLDivElement | null>(null);
   const roster = useQuery({
     queryKey: ["engineer-roster", user.id],
     queryFn: async ({ signal }) => {
@@ -428,23 +433,12 @@ export function EngineerWorkload() {
         `/workload/${source}/${encodeURIComponent(selection!)}/projects?page=${projectPage}&limit=${perPage}`,
         { signal },
       ),
-    enabled: !!selection,
+    enabled: !!selection && user.role !== "MANAGER",
   });
   const teamLabel = user.role === "MANAGER" ? "All engineers" : "Your team";
-  const other = workload.data?.otherActivities;
-  const otherItems = other
-    ? [
-        ...other.otca.map((row) => entry(row, "otca")),
-        ...other.studies.map((row) => entry(row, "sis-fs")),
-        ...other.memos.map((row) => entry(row, "memos")),
-      ]
-    : [];
   return (
     <section className="workload-page">
-      <header className="work-heading">
-        <p className="eyebrow">Project Performance / Engineer Workload</p>
-        <h1>{owner ? "My projects" : "Engineer Workload"}</h1>
-      </header>
+      <h1 className="sr-only">{owner ? "My projects" : "Engineer Workload"}</h1>
       {notice && (
         <p role="status" className="directory-notice">
           {notice}
@@ -485,14 +479,17 @@ export function EngineerWorkload() {
           )}
         </div>
       )}
+      <div className="workload-overview-anchor" ref={setOverviewContainer} />
       <WorkloadAttention
         key={selection ?? "team"}
         user={user}
         today={today}
         engineerId={!owner && !accessId ? selection ?? undefined : undefined}
         personnelId={accessId ?? undefined}
+        summaryContainer={summaryContainer}
+        overviewContainer={overviewContainer}
       />
-      {selection && (
+      {selection && user.role !== "MANAGER" && (
         <>
           <div className="workload-section-heading">
             <div>
@@ -632,26 +629,17 @@ export function EngineerWorkload() {
               })}
             </div>
           )}
-          {otherItems.length > 0 && (
-            <section className="work-card project-activities workload-other">
-              <h3>Other assigned activities</h3>
-              <ActivityRows
-                items={otherItems}
-                open={setActivity}
-                today={today}
-              />
-            </section>
-          )}
           <Pager
             page={projectPage}
             more={
               !!workload.data &&
-              (projectPage * perPage < workload.data.total || !!other?.hasMore)
+              projectPage * perPage < workload.data.total
             }
             change={setProjectPage}
           />
         </>
       )}
+      <div ref={setSummaryContainer} />
       {edit && (
         <EditPlant
           key={edit}

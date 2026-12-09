@@ -4,7 +4,7 @@ import { id, title } from './http.js';
 export type Field = {
   key: string;
   label: string;
-  kind: 'text' | 'date' | 'integer' | 'decimal' | 'lookup' | 'multiple' | 'choice';
+  kind: 'text' | 'link' | 'date' | 'integer' | 'decimal' | 'lookup' | 'multiple' | 'choice';
   lookup?: string;
   choices?: string[];
   required?: boolean;
@@ -13,6 +13,7 @@ export type Field = {
 };
 
 const text = (key: string, label: string, required = false): Field => ({ key, label, kind: 'text', required });
+const link = (key: string, label: string): Field => ({ key, label, kind: 'link' });
 const date = (key: string, label: string): Field => ({ key, label, kind: 'date' });
 const integer = (key: string, label: string, min = 0, max = 2147483647, required = false): Field => ({ key, label, kind: 'integer', min, max, required });
 const lookup = (key: string, label: string, source: string, required = false): Field => ({ key, label, kind: 'lookup', lookup: source, required });
@@ -38,10 +39,11 @@ export const stageFields = {
     text('proposedConnectionScheme', 'Proposed connection scheme'), date('activePassDeadline', 'Active PASS deadline'),
   ],
   cota: [
-    engineer('PASS / COTA engineer'), choice('cotaStatus', 'COTA status', ...cotaStatuses),
+    engineer('PASS / COTA engineer'),
     date('cotaStartDate', 'COTA start date'), date('cotaStopDate', 'COTA stop date'), date('cotaResumeDate', 'COTA resume date'),
     date('cotaSubmissionDateForReview', 'COTA submission for review'), date('cotaDashUploadingDate', 'COTA DASH upload date'),
-    date('cotaReleasedDateToRra', 'COTA release to RRA'),
+    link('cotaDashLink', 'COTA DASH link'), date('cotaReleasedDateToRra', 'COTA release to RRA'),
+    link('cotaDocumentLink', 'COTA document link'),
     choice('proceedToSisStage', 'Proceed to SIS stage', 'Yes', 'No'), lookup('studyId', 'SIS stage', 'studies'),
   ],
   'sis-fs': [
@@ -53,8 +55,9 @@ export const stageFields = {
     text('plantCapacityInMwacAsReflectedInTheSisReport', 'Plant capacity as reflected in the SIS report (MWac)'),
     date('actualStartDateOfSisEngineer', 'Actual start date of SIS engineer'), date('finalSubmissionDateOfQsp', 'QSP final submission date'),
     date('sisSubmissionDateForReview', 'SIS submission for review'), date('sisDashUploadingDate', 'SIS DASH upload date'),
-    date('sisReleasedDateToRra', 'SIS release to RRA'), date('sisStopDate', 'SIS stop date'), date('sisResumeDate', 'SIS resume date'),
-    choice('status', 'SIS status', 'Queued SIS', 'Ongoing SIS', 'Under Review', 'Pending Approval', 'Completed', 'Exempted'),
+    link('sisDashLink', 'SIS DASH link'), date('sisReleasedDateToRra', 'SIS release to RRA'),
+    link('sisDocumentLink', 'SIS document link'), date('sisStopDate', 'SIS stop date'), date('sisResumeDate', 'SIS resume date'),
+    choice('status', 'SIS status', 'Queued SIS', 'Ongoing Assessment', 'Under Review', 'Pending Approval', 'Completed', 'Exempted', 'Ongoing SIS'),
     lookup('categoryId', 'Grid connection requirement category', 'categories'), choice('fsStatus', 'FS status', 'Queued', 'Ongoing', 'Completed'),
   ],
   memos: [
@@ -62,7 +65,8 @@ export const stageFields = {
     multiple('typeIds', 'Memo request types', 'memoTypes', true), engineer('Assigned engineer'),
     date('dateAssigned', 'Date assigned'), date('dateStartedByEngineer', 'Date started by engineer'),
     date('dateSubmissionForReview', 'Submission for review'), date('dateUploadedToDash', 'DASH upload date'),
-    date('dateForwardedToRra', 'Date forwarded to RRA'), choice('status', 'Memo status', 'Queued', ...cotaStatuses),
+    link('dashLink', 'Memo DASH link'), date('dateForwardedToRra', 'Date forwarded to RRA'),
+    link('memoCopyLink', 'Memo copy link'), choice('status', 'Memo status', 'Queued', ...cotaStatuses),
     text('detailsOfApprovedInterimConnection', 'Details of approved interim connection'),
     date('estimatedTargetCompletionOfInterimConnection', 'Estimated target completion of interim connection'),
     date('newTargetCodEtc', 'New target COD / ETC'), text('remarks', 'Remarks'),
@@ -110,6 +114,7 @@ export function parseFields(stage: Stage, value: unknown, create: boolean) {
       : field.kind === 'choice' ? z.enum(field.choices!)
       : field.kind === 'lookup' ? id
       : field.kind === 'multiple' ? z.array(id).min(field.required ? 1 : 0).max(50)
+      : field.kind === 'link' ? z.string().trim().max(4096).pipe(z.url({ protocol: /^https?$/ }))
       : title;
     shape[field.key] = field.required ? input : field.kind === 'multiple' ? input.optional() : input.nullable().optional();
   }

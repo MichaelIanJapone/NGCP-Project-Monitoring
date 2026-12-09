@@ -193,9 +193,11 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     const history = await otherHead.get(activityPath + '/events').expect(200);
     expect(history.body).toEqual(expect.arrayContaining([expect.objectContaining({
       kind: 'MILESTONE_UPDATED',
-      changes: [expect.objectContaining({ field: 'cotaStartDate', previous: null, current: '2032-02-03T00:00:00.000Z' })],
+      changes: expect.arrayContaining([expect.objectContaining({ field: 'cotaStartDate', previous: null, current: '2032-02-03T00:00:00.000Z' })]),
     })]));
     await otherHead.get(endpoint).expect(404);
+    await engineer.patch(activityPath).set(mutation).send({ cotaSubmissionDateForReview: '2032-02-04' }).expect(204);
+    expect(await db.otca.findUniqueOrThrow({ where: { id: activity.id } })).toMatchObject({ cotaStatus: 'Under Review' });
     await otherEngineer.get(endpoint).expect(404);
     await otherEngineer.patch(base + '/plants/' + plantIds[0]).set(mutation).send({ name: 'Out of scope' }).expect(404);
     await head.patch(base + '/plants/' + plantIds[0]).set(mutation).send({ name: 'Not authorized' }).expect(403);
@@ -250,7 +252,9 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     const letter = await engineer.post(base + '/memo-letters').set(mutation)
       .send({ title: 'Test letter', body: 'Test body' }).expect(201);
     const endpoint = base + '/memo-letters/' + letter.body.id;
-    const memoRequest = { letterId: letter.body.id, plantIds: [plantIds[0]], typeIds: [type.id] };
+    const memoPlant = await db.plant.create({ data: { name: prefix + ' memo COD' } });
+    await db.assignment.create({ data: { plantId: memoPlant.id, engineerId: accounts.engineerA.id } });
+    const memoRequest = { letterId: letter.body.id, plantIds: [memoPlant.id], typeIds: [type.id] };
     await engineer.post(base + '/memos').set(mutation).send(memoRequest).expect(409);
     await engineer.post(endpoint + '/submit').set(mutation).expect(200);
     await otherHead.post(base + '/work-queue/memos').set(mutation).send(memoRequest).expect(409);
@@ -261,21 +265,22 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     await otherHead.patch(base + '/work-queue/memos/' + memo.body.id).set(mutation)
       .send({ dateStartedByEngineer: '2032-02-01', newTargetCodEtc: '2099-04-15' }).expect(200);
     expect(await db.memo.findUnique({ where: { id: memo.body.id } })).toMatchObject({ status: 'Ongoing Assessment' });
-    const plantPath = base + '/plants/' + plantIds[0];
+    const plantPath = base + '/plants/' + memoPlant.id;
     const pendingPlant = await head.get(plantPath).expect(200);
     expect(pendingPlant.body.effectiveCod).not.toBe('2099-04-15T00:00:00.000Z');
-    await db.memo.update({ where: { id: memo.body.id }, data: { memoCopyLink: 'https://example.invalid/memo' } });
     await otherHead.patch(base + '/work-queue/memos/' + memo.body.id).set(mutation)
       .send({ dateForwardedToRra: '2032-02-12' }).expect(200);
+    await otherHead.patch(base + '/work-queue/memos/' + memo.body.id).set(mutation)
+      .send({ memoCopyLink: 'https://example.invalid/memo' }).expect(200);
     expect(await db.memo.findUnique({ where: { id: memo.body.id } })).toMatchObject({ status: 'Completed' });
     const completedPlant = await head.get(plantPath).expect(200);
     expect(completedPlant.body.effectiveCod).toBe('2099-04-15T00:00:00.000Z');
     const directory = await head.get(base + '/plants').query({ search: prefix, limit: 100 }).expect(200);
     expect(directory.body).toEqual(expect.arrayContaining([expect.objectContaining({
-      id: plantIds[0], effectiveCod: completedPlant.body.effectiveCod,
+      id: memoPlant.id, effectiveCod: completedPlant.body.effectiveCod,
     })]));
     const bucket = await head.get(base + '/workload/engineers/' + accounts.engineerA.id + '/projects').expect(200);
-    expect(bucket.body.projects.find((row: { id: string }) => row.id === plantIds[0]).memoByPlants).toEqual(
+    expect(bucket.body.projects.find((row: { id: string }) => row.id === memoPlant.id).memoByPlants).toEqual(
       expect.arrayContaining([expect.objectContaining({ owner: expect.objectContaining({ id: memo.body.id }) })])
     );
     await engineer.post(base + '/memos').set(mutation).send(memoRequest).expect(409);
@@ -339,6 +344,45 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
     })]));
   });
 
+  it('recalculates COTA and SIS on link edits and derives plant SIS exemptions', async () => {
+    const client = await login('engineerA');
+    const plant = await db.plant.create({ data: { name: prefix + ' exemption' } });
+    const otca = await db.otca.create({ data: {
+      cotaStartDate: new Date('2032-01-01'), plants: { create: { targetId: plant.id } },
+    } });
+    const cota = base + '/work-queue/cota/' + otca.id;
+    await client.patch(cota).set(mutation)
+      .send({ cotaDashUploadingDate: '2032-01-03' }).expect(400);
+    await client.patch(cota).set(mutation)
+      .send({ proceedToSisStage: 'No', cotaDashUploadingDate: '2032-01-03', cotaDashLink: 'https://example.invalid/dash' }).expect(200);
+    expect(await db.otca.findUniqueOrThrow({ where: { id: otca.id } })).toMatchObject({ cotaStatus: 'Pending Approval' });
+    await client.patch(cota).set(mutation).send({ cotaReleasedDateToRra: '2032-01-04' }).expect(400);
+    await client.patch(cota).set(mutation)
+      .send({ cotaReleasedDateToRra: '2032-01-04', cotaDocumentLink: 'https://example.invalid/cota' }).expect(200);
+    expect(await db.otca.findUniqueOrThrow({ where: { id: otca.id } })).toMatchObject({ cotaStatus: 'Completed', studyId: null });
+    const profile = await client.get(base + '/plants/' + plant.id).expect(200);
+    expect(profile.body.sisExempted).toBe(true);
+    const filtered = await client.get(base + '/plants').query({ sisStatus: 'exempted', search: plant.name }).expect(200);
+    expect(filtered.body).toEqual([expect.objectContaining({ id: plant.id })]);
+    await client.patch(cota).set(mutation).send({ cotaDocumentLink: null }).expect(400);
+    await client.patch(cota).set(mutation)
+      .send({ cotaReleasedDateToRra: null, cotaDocumentLink: null }).expect(200);
+    expect(await db.otca.findUniqueOrThrow({ where: { id: otca.id } }))
+      .toMatchObject({ cotaStatus: 'Pending Approval', cotaReleasedDateToRra: null, cotaDocumentLink: null });
+
+    const defaultCategory = await db.connectionCategory.create({ data: { categories: 'No assessment yet' } });
+    const noGrid = await db.connectionCategory.create({ data: { categories: 'No grid project required' } });
+    const study = await client.post(base + '/work-queue/sis-fs').set(mutation).send({
+      sisCode: prefix + '-automation', actualStartDateOfSisEngineer: '2032-02-01',
+    }).expect(201);
+    expect(await db.study.findUniqueOrThrow({ where: { id: study.body.id } })).toMatchObject({ categoryId: defaultCategory.id });
+    await client.patch(base + '/work-queue/sis-fs/' + study.body.id).set(mutation)
+      .send({ categoryId: noGrid.id, sisReleasedDateToRra: '2032-02-12' }).expect(200);
+    await client.patch(base + '/work-queue/sis-fs/' + study.body.id).set(mutation)
+      .send({ sisDocumentLink: 'https://example.invalid/sis' }).expect(200);
+    expect(await db.study.findUniqueOrThrow({ where: { id: study.body.id } })).toMatchObject({ status: 'Completed' });
+  });
+
   it('returns component-level rows through the authoritative junction path', async () => {
     const engineer = await login('engineerA');
     const interim = await db.memoType.create({ data: { memoType: 'Request for Interim Connection' } });
@@ -375,6 +419,25 @@ describe.skipIf(process.env.NGCP_INTEGRATION !== '1')('API with a disposable Pos
       expect(res.body).toHaveLength(1);
       expect(res.body[0].activeEngineers).toBe(1);
     });
+  });
+
+  it('saves typed location, plant type, and GEA status and reuses existing values', async () => {
+    const client = await login('engineerA');
+    const province = prefix + ' province';
+    await db.location.create({ data: { province, mainIsland: 'Luzon' } });
+    const create = async (name: string, municipality: string, plantTypeName: string, geaStatusName: string) => {
+      const response = await client.post(base + '/plants').set(mutation)
+        .send({ name, location: { municipality, province }, plantTypeName, geaStatusName }).expect(201);
+      return (await client.get(base + '/plants/' + response.body.id).expect(200)).body;
+    };
+    const first = await create(prefix + ' location A', 'Example City', 'Example Plant Type', 'Example GEA Status');
+    const second = await create(prefix + ' location B', 'example city', 'example plant type', 'example gea status');
+    expect(first.locations[0].target).toMatchObject({ municipality: 'Example City', province, mainIsland: 'Luzon' });
+    expect(second.locations[0].targetId).toBe(first.locations[0].targetId);
+    expect(first.type.plantType).toBe('Example Plant Type');
+    expect(first.gea.geaStatus).toBe('Example GEA Status');
+    expect(second.type.id).toBe(first.type.id);
+    expect(second.gea.id).toBe(first.gea.id);
   });
 
   it('redeems password resets once and revokes existing sessions', async () => {

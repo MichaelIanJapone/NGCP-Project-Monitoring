@@ -244,6 +244,15 @@ model Location {
   combined             String?
 }
 
+model PowerPlantLocation {
+  id           Int     @id @default(autoincrement())
+  mainIsland   String?
+  region       String?
+  province     String?
+  municipality String?
+  combined     String?
+}
+
 /// Access: Power Plant Type
 model PlantType {
   id                  String  @id @default(uuid())

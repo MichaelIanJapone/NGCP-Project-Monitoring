@@ -175,6 +175,9 @@
 .activity-details {
   width: min(100%, 580px);
 }
+.activity-preview-actions {
+  text-align: end;
+}
 .activity-summary {
   margin: 1rem 0;
   padding: 1rem;

@@ -32,7 +32,9 @@ export default function PlantCapacityChart({
     fill: colors[index % colors.length],
   }));
   return (
-    <div className="overview-capacity-content">
+    <>
+      <p className="capacity-chart-total">Total <strong>{mw.format(total)} MW</strong></p>
+      <div className="overview-capacity-content">
       <div className="overview-capacity-plot">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -60,6 +62,7 @@ export default function PlantCapacityChart({
           </li>
         ))}
       </ul>
-    </div>
+      </div>
+    </>
   );
 }

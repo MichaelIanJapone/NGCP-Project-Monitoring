@@ -55,7 +55,8 @@ describe("readiness timeline", () => {
     const undated = { ...plant, tpdcEtc: null, scheduleStatus: "INSUFFICIENT_DATA" } as const;
     const noEtc = { ...undated, plantId: "no-etc" };
     const noCod = { ...plant, effectiveCod: null, plantId: "no-cod" };
-    expect(groupFilter([plant, undated, noEtc, noCod], "unassessed")).toEqual([noEtc]);
+    const ready = { ...undated, plantId: "ready", isFullyGridReady: true };
+    expect(groupFilter([plant, undated, noEtc, noCod, ready], "unassessed")).toEqual([noEtc]);
   });
   it("groups component markers by month and uses the latest known ETC for the gap", () => {
     const rows = [

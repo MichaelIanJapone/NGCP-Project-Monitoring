@@ -26,6 +26,14 @@ const recordedCoordinates: Prisma.PlantWhereInput = { otcaByPlants: { some: { ow
 const selections = <T extends z.ZodTypeAny>(value: T) =>
   z.union([value, z.array(value).min(1).max(100)])
     .transform(values => Array.isArray(values) ? values : [values]).optional();
+const sisStatusOptions = {
+  queued: 'Queued SIS',
+  ongoing: 'Ongoing Assessment',
+  'under-review': 'Under Review',
+  'pending-approval': 'Pending Approval',
+  approved: 'Approved or completed',
+  exempted: 'Exempted',
+} as const;
 const directoryExtraFilters = z.object({
   codYear: selections(z.string().regex(/^\d{4}$/)),
   codQuarter: selections(z.enum(['1', '2', '3', '4'])),
@@ -33,7 +41,9 @@ const directoryExtraFilters = z.object({
   codTo: z.string().date().optional(),
   ngcpRegion: selections(z.enum([...Object.values(ngcpRegions), 'unclassified'])),
   ngcpDistrict: selections(title),
-  sisStatus: selections(z.literal('approved')),
+  sisStatus: selections(z.custom<keyof typeof sisStatusOptions>(
+    value => typeof value === 'string' && Object.hasOwn(sisStatusOptions, value),
+  )),
 }).refine(({ codFrom, codTo }) => (!codFrom && !codTo) || Boolean(codFrom && codTo && codFrom <= codTo), {
   message: 'Provide a COD start date and an end date on or after it',
   path: ['codTo'],
@@ -45,6 +55,24 @@ const sisApproved: Prisma.PlantWhereInput = { OR: [
     { status: { equals: 'Completed', mode: 'insensitive' } },
   ] } } } },
 ] };
+const sisExempted: Prisma.PlantWhereInput = {
+  NOT: sisApproved,
+  otcaByPlants: {
+    some: { owner: { proceedToSisStage: { equals: 'No', mode: 'insensitive' } } },
+    none: { owner: { proceedToSisStage: { equals: 'Yes', mode: 'insensitive' } } },
+  },
+};
+const linkedSisStatus = (...statuses: string[]): Prisma.PlantWhereInput => ({
+  studyByPlants: { some: { owner: { status: { in: statuses, mode: 'insensitive' } } } },
+});
+const sisStatusFilters: Record<keyof typeof sisStatusOptions, Prisma.PlantWhereInput> = {
+  queued: linkedSisStatus(sisStatusOptions.queued, 'Queued'),
+  ongoing: linkedSisStatus(sisStatusOptions.ongoing, 'Ongoing SIS'),
+  'under-review': linkedSisStatus(sisStatusOptions['under-review']),
+  'pending-approval': linkedSisStatus(sisStatusOptions['pending-approval']),
+  approved: sisApproved,
+  exempted: { OR: [sisExempted, linkedSisStatus(sisStatusOptions.exempted)] },
+};
 const codSelect = {
   doeTargetCod: true, latestCod: true, otcaByPlants: otcaCodSource, memoByPlants: memoCodSource,
 } satisfies Prisma.PlantSelect;
@@ -78,7 +106,7 @@ const plantInput = z.object({
 const choices = {
   plantStatuses: ['Pre-Feasibility & Permitting', 'Pre-Development Stage', 'Development/Construction Stage', 'Testing, Commissioning & Energization', 'Commercial Operation', 'On Hold'],
   taskForceOptions: ['Yes', 'No'],
-  doeStatuses: ['Committed', 'Indicative', 'Prospective'],
+  doeStatuses: ['Existing', 'Committed', 'Indicative', 'Prospective', 'Terminated'],
   planningRiskStatuses: ['Fully Grid-Ready', 'Interim Solution Confirmed', 'At Risk', 'Critical', 'No Assessment Yet'],
   groupImplementors: ['By P&E', 'By O&M'],
 } as const;
@@ -96,13 +124,17 @@ const plantCreate = plantInput.extend({
 });
 
 plants.get('/plants/entry-options', roles('MANAGER', 'ENGINEER'), async (_req, res) => {
-  const [types, locations, geaStatuses, connectionStatuses] = await Promise.all([
+  const [types, locations, locationDirectory, geaStatuses, connectionStatuses] = await Promise.all([
     db.plantType.findMany({ select: { id: true, plantType: true }, orderBy: [{ plantType: 'asc' }, { id: 'asc' }] }),
     db.location.findMany({ select: { id: true, combined: true, municipality: true, province: true, region: true }, orderBy: [{ province: 'asc' }, { municipality: 'asc' }, { id: 'asc' }] }),
+    db.powerPlantLocation.findMany({
+      select: { combined: true, municipality: true, province: true },
+      orderBy: [{ province: 'asc' }, { municipality: 'asc' }, { id: 'asc' }],
+    }),
     db.geaStatus.findMany({ select: { id: true, geaStatus: true }, orderBy: [{ geaStatus: 'asc' }, { id: 'asc' }] }),
     db.connectionStatus.findMany({ select: { id: true, classification: true }, orderBy: [{ classification: 'asc' }, { id: 'asc' }] }),
   ]);
-  res.json({ ...choices, types, locations, geaStatuses, connectionStatuses });
+  res.json({ ...choices, types, locations, locationDirectory, geaStatuses, connectionStatuses });
 });
 
 export function directoryWhere(query: unknown): Prisma.PlantWhereInput {
@@ -141,7 +173,7 @@ export function directoryWhere(query: unknown): Prisma.PlantWhereInput {
 async function powerPlantWhere(query: unknown, database: Database): Promise<Prisma.PlantWhereInput> {
   let where = directoryWhere(query);
   const { codYear, codQuarter, codFrom, codTo, ngcpRegion, ngcpDistrict, sisStatus } = directoryExtraFilters.parse(query);
-  if (sisStatus) where = { AND: [where, sisApproved] };
+  if (sisStatus) where = { AND: [where, { OR: sisStatus.map(status => sisStatusFilters[status]) }] };
   if (codYear || codQuarter || (codFrom && codTo)) {
     const candidates = await database.plant.findMany({ where, select: { id: true, ...codSelect } });
     const matches = candidates.filter(plant => {
@@ -205,7 +237,7 @@ async function powerPlantFilterOptions() {
     codQuarter: ['1', '2', '3', '4'].map(value => ({ value, label: 'Q' + value })),
     ngcpRegion: [...options(Object.values(ngcpRegions)), unclassified],
     ngcpDistrict: [...options(districtCodes), unclassified],
-    sisStatus: [{ value: 'approved', label: 'Approved or completed' }],
+    sisStatus: Object.entries(sisStatusOptions).map(([value, label]) => ({ value, label })),
   };
 }
 
@@ -218,9 +250,28 @@ plants.get('/plants/region-summary', async (req, res) => {
       _sum: { ratedMwacCapacityAsPerDoeFile: true },
     });
     const sisApprovedPlants = await tx.plant.count({ where: { AND: [where, sisApproved] } });
+    const capacityGroups = await tx.plant.groupBy({
+      by: ['typeId'],
+      where: { AND: [where, { ratedMwacCapacityAsPerDoeFile: { gt: 0 } }] },
+      _sum: { ratedMwacCapacityAsPerDoeFile: true },
+    });
+    const types = await tx.plantType.findMany({
+      where: { id: { in: capacityGroups.flatMap(({ typeId }) => typeId ? [typeId] : []) } },
+      select: { id: true, plantType: true },
+    });
+    const typeNames = new Map(types.map(({ id, plantType }) => [id, plantType?.trim()]));
+    const capacityTotals = new Map<string, number>();
+    for (const group of capacityGroups) {
+      const name = typeNames.get(group.typeId ?? '') || 'Unspecified type';
+      const capacity = Number(group._sum.ratedMwacCapacityAsPerDoeFile);
+      capacityTotals.set(name, (capacityTotals.get(name) ?? 0) + capacity);
+    }
     return {
       sisApprovedPlants,
       plantsByNgcpLocation: await summarizeNgcpLocations(tx, where),
+      capacityByPlantType: [...capacityTotals]
+        .map(([name, capacityMw]) => ({ name, capacityMw }))
+        .sort((a, b) => b.capacityMw - a.capacityMw || a.name.localeCompare(b.name)),
       totalRatedCapacityMwac: capacities._sum.ratedMwacCapacityAsPerDoeFile,
       plantsWithRatedCapacity: capacities._count.ratedMwacCapacityAsPerDoeFile,
       totalPlants: capacities._count._all,
@@ -278,23 +329,116 @@ plants.get('/plants/:id', async (req, res) => {
   });
   if (!result) return fail(404, 'Plant not found');
   const { otcaByPlants, memoByPlants, ...plant } = result;
-  const readiness = await getReadiness({ id: plant.id });
+  const linkedOtca = { plants: { some: { targetId: plant.id } } };
+  const latestOtcaFirst: Prisma.OtcaOrderByWithRelationInput[] = [
+    { applicationDate: { sort: 'desc', nulls: 'last' } },
+    { number: { sort: 'desc', nulls: 'last' } },
+    { id: 'asc' },
+  ];
+  const [readiness, exemption, connection, substationApplication] = await Promise.all([
+    getReadiness({ id: plant.id }),
+    db.plant.findFirst({ where: { id: plant.id, AND: [sisExempted] }, select: { id: true } }),
+    db.otca.findFirst({
+      where: {
+        ...linkedOtca,
+        OR: [
+          { voltage: { voltageLevel: { notIn: [''] } } },
+          { connectionConfiguration: { notIn: [''] } },
+          { proposedConnectionScheme: { notIn: [''] } },
+        ],
+      },
+      orderBy: latestOtcaFirst,
+      select: {
+        voltage: { select: { voltageLevel: true } },
+        connectionConfiguration: true,
+        proposedConnectionScheme: true,
+      },
+    }),
+    db.otca.findFirst({
+      where: { ...linkedOtca, substationId: { not: null } },
+      orderBy: latestOtcaFirst,
+      select: { substationId: true, substation: { select: { substationName: true } } },
+    }),
+  ]);
   res.json({
     ...plant,
+    connectionSubstationId: substationApplication?.substationId ?? plant.connectionSubstationId,
+    connectionSubstation: substationApplication?.substation ?? plant.connectionSubstation,
     effectiveCod: effectiveCod(result),
     calculatedPlanningRiskStatus: planningRiskStatus(readiness ? timeline(readiness) : []),
+    sisExempted: Boolean(exemption),
+    voltageLevel: connection?.voltage?.voltageLevel ?? null,
+    connectionConfiguration: connection?.connectionConfiguration ?? null,
+    proposedConnectionScheme: connection?.proposedConnectionScheme ?? null,
   });
 });
 
+const manualPlantFields = {
+    location: z.object({ municipality: title, province: title }).strict().optional(),
+    plantTypeName: title.optional(),
+    geaStatusName: title.optional(),
+  };
+const manualPlantInput = z.object(manualPlantFields);
+
+async function resolvePlantEntry(
+  tx: Prisma.TransactionClient,
+  input: { typeId?: string | null; geaId?: string | null },
+  { locationIds = [], location, plantTypeName, geaStatusName }: z.infer<typeof manualPlantInput> & { locationIds?: string[] },
+) {
+  const selectedLocations = new Set(locationIds);
+  if (location) {
+    const province = { equals: location.province, mode: 'insensitive' as const };
+    const existing = await tx.location.findFirst({
+      where: { province, municipality: { equals: location.municipality, mode: 'insensitive' } },
+      orderBy: { id: 'asc' }, select: { id: true },
+    });
+    if (existing) selectedLocations.add(existing.id);
+    else {
+      const official = await tx.powerPlantLocation.findFirst({
+        where: { province, municipality: { equals: location.municipality, mode: 'insensitive' } },
+        orderBy: { id: 'asc' },
+        select: { combined: true, mainIsland: true, region: true },
+      });
+      const nearby = official ? [] : await tx.location.findMany({ where: { province }, select: { mainIsland: true, region: true } });
+      const islands = [...new Set(nearby.flatMap(row => row.mainIsland?.trim() || []))];
+      const regions = [...new Set(nearby.flatMap(row => row.region?.trim() || []))];
+      const created = await tx.location.create({
+        data: {
+          ...location, combined: official?.combined ?? location.municipality + ', ' + location.province,
+          mainIsland: official?.mainIsland ?? (islands.length === 1 ? islands[0] : null),
+          region: official?.region ?? (regions.length === 1 ? regions[0] : null),
+        },
+        select: { id: true },
+      });
+      selectedLocations.add(created.id);
+    }
+  }
+  if (plantTypeName) {
+    const existing = await tx.plantType.findFirst({
+      where: { plantType: { equals: plantTypeName, mode: 'insensitive' } }, orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    input.typeId = (existing ?? await tx.plantType.create({ data: { plantType: plantTypeName }, select: { id: true } })).id;
+  }
+  if (geaStatusName) {
+    const existing = await tx.geaStatus.findFirst({
+      where: { geaStatus: { equals: geaStatusName, mode: 'insensitive' } }, orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    input.geaId = (existing ?? await tx.geaStatus.create({ data: { geaStatus: geaStatusName }, select: { id: true } })).id;
+  }
+  return selectedLocations;
+}
+
 plants.post('/plants', roles('MANAGER', 'ENGINEER'), async (req, res) => {
-  const { locationIds = [], ...input } = plantCreate.parse(req.body);
-  const selectedLocations = [...new Set(locationIds)];
+  const { locationIds = [], location, plantTypeName, geaStatusName, ...input } = plantCreate.extend(manualPlantFields).parse(req.body);
   const result = await transaction(async tx => {
     const user = actor(req);
     if (user.role === 'ENGINEER' && input.interimCovered !== undefined) fail(403, 'Only managers can set interim coverage');
+    const selectedLocations = await resolvePlantEntry(tx, input, { locationIds, location, plantTypeName, geaStatusName });
     const row = await tx.plant.create({ data: input });
-    if (selectedLocations.length) {
-      await tx.plantLocationsLink.createMany({ data: selectedLocations.map(targetId => ({ ownerId: row.id, targetId })) });
+    if (selectedLocations.size) {
+      await tx.plantLocationsLink.createMany({ data: [...selectedLocations].map(targetId => ({ ownerId: row.id, targetId })) });
     }
     if (user.role === 'ENGINEER') await tx.assignment.create({ data: { plantId: row.id, engineerId: user.id } });
     await audit(tx, 'PLANT_CREATED', actor(req).id, row.id);
@@ -332,6 +476,7 @@ plants.post('/plants/import', roles('MANAGER', 'ENGINEER'), async (req, res) => 
 
 
 const plantUpdate = plantCreate.partial().extend({
+  ...manualPlantFields,
   includedInDoeTaskForce200Projects: title.nullable().optional(),
   doeStatus: title.nullable().optional(),
   planningRiskStatus: title.nullable().optional(),
@@ -341,16 +486,20 @@ const plantUpdate = plantCreate.partial().extend({
 plants.patch('/plants/:id', roles('MANAGER', 'ENGINEER'), async (req, res) => {
   const user = actor(req);
   const plantId = param(req);
-  const { locationIds, ...input } = plantUpdate.parse(req.body);
+  const { locationIds, location, plantTypeName, geaStatusName, ...input } = plantUpdate.parse(req.body);
   const result = await transaction(async tx => {
     const where = { id: plantId, AND: [plantScope(user)] };
     const before = await tx.plant.findUniqueOrThrow({ where, include: { locations: { select: { targetId: true } } } });
+    const selectedLocations = await resolvePlantEntry(tx, input, {
+      locationIds: locationIds ?? before.locations.map(link => link.targetId),
+      location, plantTypeName, geaStatusName,
+    });
     const row = await tx.plant.update({ where, data: input });
     const fields = Object.keys(input) as Array<keyof typeof input>;
     const previous: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, before[key]]));
     const changes: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, row[key]]));
-    if (locationIds) {
-      const selected = [...new Set(locationIds)];
+    if (locationIds || location) {
+      const selected = [...selectedLocations];
       await tx.plantLocationsLink.deleteMany({ where: { ownerId: plantId, targetId: { notIn: selected } } });
       await tx.plantLocationsLink.createMany({ data: selected.map(targetId => ({ ownerId: plantId, targetId })), skipDuplicates: true });
       previous.locationIds = before.locations.map(link => link.targetId);
@@ -369,7 +518,7 @@ plants.get('/plants/:id/connections', async (req, res) => {
   if (!await db.plant.findUnique({ where: { id: plantId }, select: { id: true } })) fail(404, 'Plant not found');
   res.json(await db.connectionRequirement.findMany({
     where: { study: { plants: { some: { targetId: plantId } } } },
-    include: { component: { include: { project: true } } }, orderBy: { id: 'asc' }, ...page(req),
+    include: { study: { select: { sisCode: true } }, component: { include: { project: true } } }, orderBy: { id: 'asc' }, ...page(req),
   }));
 });
 

@@ -6,6 +6,8 @@ import { fail, id, page, param } from './http.js';
 import { actor } from './security.js';
 import { cotaStarted, parseFields, queueFields, stageSchema, type Stage } from './work-queue-fields.js';
 import { activityChanges } from './activity-changes.js';
+import { calculateCotaStatus, cotaMilestones } from './cota-status.js';
+import { refreshSisStatus, sisMilestones, sisReleaseFields, validateSisReleaseLinks } from './sis-status.js';
 
 export const workQueue = Router();
 const plantLinks = { select: { targetId: true, target: { select: { id: true, name: true } } }, orderBy: { targetId: 'asc' } } as const;
@@ -13,9 +15,6 @@ const componentRequirements = { select: { study: { select: { plants: {
   select: { target: { select: { id: true, name: true, ratedMwacCapacityAsPerDoeFile: true } } },
 } } } } } as const;
 const assignment = { engineer: { select: { name: true } }, plants: plantLinks } as const;
-const otcaExtras = ['cotaDashLink', 'cotaDocumentLink'] as const;
-const studyExtras = ['sisDashLink', 'sisDocumentLink'] as const;
-const memoExtras = ['dashLink', 'memoCopyLink'] as const;
 const lookupSchema = z.enum(['personnel', 'plants', 'substations', 'voltages', 'studies', 'providers', 'categories', 'memoTypes', 'pendingCota', 'approvedLetters', 'tdp', 'components']);
 
 workQueue.get('/work-queue/fields/:stage', (req, res) => {
@@ -33,9 +32,19 @@ workQueue.get('/work-queue/lookups/:source', async (req, res) => {
     case 'plants': return res.json((await db.plant.findMany({ ...args, select: { id: true, name: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.name, row.legacyId) })));
     case 'substations': return res.json((await db.substation.findMany({ ...args, select: { id: true, substationName: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.substationName, row.legacyId) })));
     case 'voltages': return res.json((await db.voltage.findMany({ ...args, select: { id: true, voltageLevel: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.voltageLevel, row.legacyId) })));
-    case 'studies': return res.json((await db.study.findMany({ ...args, select: { id: true, sisCode: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.sisCode, row.legacyId) })));
+    case 'studies': {
+      const plantId = id.optional().parse(req.query.plantId);
+      return res.json((await db.study.findMany({
+        ...args, where: plantId ? { plants: { some: { targetId: plantId } } } : undefined,
+        select: { id: true, sisCode: true, legacyId: true },
+      })).map(row => ({ id: row.id, label: fallback(row.sisCode, row.legacyId) })));
+    }
     case 'providers': return res.json((await db.provider.findMany({ ...args, select: { id: true, qspName: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.qspName, row.legacyId) })));
-    case 'categories': return res.json((await db.connectionCategory.findMany({ ...args, select: { id: true, categories: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.categories, row.legacyId) })));
+    case 'categories': return res.json((await db.connectionCategory.findMany({
+      ...args,
+      orderBy: [{ legacyId: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+      select: { id: true, categories: true, legacyId: true },
+    })).map(row => ({ id: row.id, label: fallback(row.categories, row.legacyId) })));
     case 'memoTypes': return res.json((await db.memoType.findMany({ ...args, select: { id: true, memoType: true, legacyId: true } })).map(row => ({ id: row.id, label: fallback(row.memoType, row.legacyId) })));
     case 'pendingCota': {
       const plantId = id.optional().parse(req.query.plantId);
@@ -59,14 +68,18 @@ workQueue.get('/work-queue/:stage', async (req, res) => {
   const args = { orderBy: { id: 'asc' } as const, ...page(req), where: { id: record } };
   switch (stage) {
     case 'pass':
-    case 'cota': return res.json(await db.otca.findMany({ ...args, where: { ...args.where, ...(stage === 'cota' ? cotaStarted : {}) },
-      omit: Object.fromEntries(otcaExtras.map(key => [key, true])), include: assignment }));
+    case 'cota': {
+      // Keep direct OTCA links available after the record moves to the COTA list.
+      const stageFilter = stage === 'cota' ? cotaStarted : record ? {} : { cotaStartDate: null };
+      return res.json(await db.otca.findMany({
+        ...args, where: { ...args.where, ...stageFilter }, include: assignment,
+      }));
+    }
     case 'sis-fs': return res.json(await db.study.findMany({ ...args,
-      omit: Object.fromEntries(studyExtras.map(key => [key, true])), include: { ...assignment, connectionRequirementByStudy: {
-        orderBy: { id: 'asc' }, include: { component: { select: { name: true, project: { select: { name: true } } } } },
+      include: { ...assignment, category: { select: { categories: true } }, connectionRequirementByStudy: {
+        orderBy: { id: 'asc' }, include: { component: { select: { name: true, etc: true, project: { select: { id: true, name: true } } } } },
       } } }));
     case 'memos': return res.json(await db.memo.findMany({ ...args,
-      omit: Object.fromEntries(memoExtras.map(key => [key, true])),
       include: { ...assignment, types: { select: { targetId: true }, orderBy: { targetId: 'asc' } } } }));
     case 'tdp': return res.json(await db.tdpProject.findMany({ ...args, include: { tdpComponentByProject: {
       orderBy: { id: 'asc' }, include: { connectionRequirementByComponent: componentRequirements },
@@ -77,7 +90,12 @@ workQueue.get('/work-queue/:stage', async (req, res) => {
         connectionRequirementByComponent: componentRequirements,
       },
     }));
-    case 'connection': return res.json(await db.connectionRequirement.findMany(args));
+    case 'connection': return res.json(await db.connectionRequirement.findMany({
+      ...args, include: {
+        study: { select: { sisCode: true, plants: plantLinks } },
+        component: { select: { name: true, etc: true, project: { select: { id: true, name: true } } } },
+      },
+    }));
   }
 });
 
@@ -138,7 +156,7 @@ async function activitySnapshot(tx: Database, stage: ActivityStage, id: string):
   };
 }
 
-async function save(stage: Stage, raw: unknown, actorId: string, recordId?: string) {
+async function save(stage: Stage, raw: unknown, actorId: string, recordId?: string, existingTx?: Database) {
   const parsed = parseFields(stage, raw, !recordId);
   if (!Object.keys(parsed).length) return fail(400, 'Provide at least one changed field');
   const { plantIds, typeIds, otcaId, letterId, ...data } = parsed;
@@ -147,7 +165,7 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
     return fail(400, 'A memo requires a plant and request type');
   }
   const select = { id: true } as const;
-  return transaction(async tx => {
+  const write = async (tx: Database) => {
     if (stage === 'cota' && !recordId &&
         !await tx.otca.findFirst({ where: { id: otcaId as string, NOT: cotaStarted }, select })) {
       return fail(409, 'This OTCA record already has a COTA stage or no longer exists');
@@ -156,17 +174,20 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
     const before = previousId && isActivity(stage)
       ? await activitySnapshot(tx, stage, previousId)
       : null;
+    const previousRequirement = stage === 'connection' && recordId && 'studyId' in data
+      ? await tx.connectionRequirement.findUnique({ where: { id: recordId }, select: { studyId: true } })
+      : null;
     let row: { id: string };
     if (stage === 'pass' || stage === 'cota') {
       const fields = data as Prisma.OtcaUncheckedCreateInput;
       if (stage === 'cota' && !recordId) {
-        row = await tx.otca.update({ where: { id: otcaId as string }, data: { ...fields, cotaStatus: fields.cotaStatus || 'Ongoing Assessment' }, select });
+        row = await tx.otca.update({ where: { id: otcaId as string }, data: fields, select });
       } else if (recordId) row = await tx.otca.update({ where: { id: recordId, ...(stage === 'cota' ? { AND: [cotaStarted] } : {}) }, data: fields, select });
       else row = await tx.otca.create({ data: { ...fields, status: fields.status || 'Ongoing Ticket' }, select });
     } else if (stage === 'sis-fs') {
-      const fields = data as Prisma.StudyUncheckedCreateInput;
+      const { status: _manualStatus, ...fields } = data as Prisma.StudyUncheckedCreateInput;
       row = recordId ? await tx.study.update({ where: { id: recordId }, data: fields, select })
-        : await tx.study.create({ data: { ...fields, status: fields.status || 'Queued SIS' }, select });
+        : await tx.study.create({ data: fields, select });
     } else if (stage === 'memos') {
       const fields = data as Prisma.MemoUncheckedCreateInput;
       if (recordId) row = await tx.memo.update({ where: { id: recordId }, data: fields, select });
@@ -195,17 +216,19 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
     }
 
     await syncPlantLinks(tx, stage, row.id, plantIds as string[] | undefined);
+    if (stage === 'sis-fs' && changesAny(...sisReleaseFields)) await validateSisReleaseLinks(tx, row.id);
     if (stage === 'memos') await syncMemoTypes(tx, row.id, typeIds as string[] | undefined);
     if (stage === 'cota') {
       const cota = await tx.otca.findUniqueOrThrow({ where: { id: row.id }, include: { plants: { select: { targetId: true } } } });
+      if (cota.cotaDashUploadingDate && !cota.cotaDashLink?.trim()) {
+        return fail(400, 'Enter the COTA DASH link when a DASH upload date is set.');
+      }
+      if (cota.cotaReleasedDateToRra && !cota.cotaDocumentLink?.trim()) {
+        return fail(400, 'Enter the COTA document link when a release-to-RRA date is set.');
+      }
       const proceeds = cota.proceedToSisStage?.trim().toLowerCase();
-      const status = cota.cotaReleasedDateToRra && cota.cotaDocumentLink && (proceeds === 'yes' || proceeds === 'no') ? 'Completed'
-        : cota.cotaDashUploadingDate && cota.cotaDashLink ? 'Pending Approval'
-        : cota.cotaSubmissionDateForReview ? 'Under Review'
-        : cota.cotaStartDate ? 'Ongoing Assessment' : null;
-      if (data.cotaStatus === undefined && changesAny('cotaStartDate', 'cotaSubmissionDateForReview', 'cotaDashUploadingDate', 'cotaReleasedDateToRra', 'proceedToSisStage') &&
-          status && status !== cota.cotaStatus &&
-          (cota.cotaStatus !== 'Completed' || status === 'Completed')) {
+      const status = calculateCotaStatus(cota);
+      if (changesAny(...cotaMilestones) && status !== cota.cotaStatus) {
         await tx.otca.update({ where: { id: row.id }, data: { cotaStatus: status } });
       }
       if (data.proceedToSisStage !== undefined && proceeds === 'yes' && !cota.studyId) {
@@ -218,26 +241,28 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
         await tx.otca.update({ where: { id: row.id }, data: { studyId: study.id } });
         await tx.activityEvent.create({ data: { studyId: study.id, actorId, kind: 'ASSIGNMENT_ADDED', occurredAt: new Date() } });
       }
-    } else if (stage === 'connection' || (stage === 'sis-fs' && data.status === undefined &&
-      changesAny('actualStartDateOfSisEngineer', 'sisSubmissionDateForReview', 'sisDashUploadingDate', 'sisReleasedDateToRra', 'categoryId'))) {
+      if (cota.studyId && 'proceedToSisStage' in data) await refreshSisStatus(tx, cota.studyId);
+    } else if (stage === 'connection' || (stage === 'sis-fs' &&
+      changesAny(...sisMilestones, 'status'))) {
       const studyId = stage === 'sis-fs' ? row.id
         : (await tx.connectionRequirement.findUniqueOrThrow({ where: { id: row.id }, select: { studyId: true } })).studyId;
       if (studyId) {
-        const study = await tx.study.findUniqueOrThrow({ where: { id: studyId }, include: {
-          category: { select: { categories: true } },
-          _count: { select: { connectionRequirementByStudy: true } },
-        } });
-        const noGridRequirement = /^no grid (project )?require(?:d|ment)$/i.test(study.category?.categories?.trim() ?? '');
-        const status = study.sisReleasedDateToRra && study.sisDocumentLink && (study._count.connectionRequirementByStudy > 0 || noGridRequirement) ? 'Completed'
-          : study.sisDashUploadingDate && study.sisDashLink ? 'Pending Approval'
-          : study.sisSubmissionDateForReview ? 'Under Review'
-          : study.actualStartDateOfSisEngineer ? 'Ongoing SIS' : null;
-        if (status && status !== study.status && !['Completed', 'Exempted'].includes(study.status ?? '')) {
-          await tx.study.update({ where: { id: studyId }, data: { status } });
+        const study = stage === 'sis-fs' && data.categoryId === undefined && changesAny('actualStartDateOfSisEngineer')
+          ? await tx.study.findUniqueOrThrow({ where: { id: studyId }, select: { categoryId: true, actualStartDateOfSisEngineer: true } })
+          : null;
+        if (study && !study.categoryId && study.actualStartDateOfSisEngineer) {
+          const category = await tx.connectionCategory.findFirst({
+            where: { categories: { equals: 'No assessment yet', mode: 'insensitive' } },
+            orderBy: { id: 'asc' }, select: { id: true },
+          });
+          if (category) await tx.study.update({ where: { id: studyId }, data: { categoryId: category.id } });
         }
+        await refreshSisStatus(tx, studyId);
       }
+      if (previousRequirement?.studyId && previousRequirement.studyId !== studyId)
+        await refreshSisStatus(tx, previousRequirement.studyId);
     } else if (stage === 'memos' && data.status === undefined &&
-      changesAny('dateAssigned', 'dateStartedByEngineer', 'dateSubmissionForReview', 'dateUploadedToDash', 'dateForwardedToRra')) {
+      changesAny('dateAssigned', 'dateStartedByEngineer', 'dateSubmissionForReview', 'dateUploadedToDash', 'dateForwardedToRra', 'dashLink', 'memoCopyLink')) {
       const memo = await tx.memo.findUniqueOrThrow({ where: { id: row.id } });
       const status = memo.dateForwardedToRra && memo.memoCopyLink ? 'Completed'
         : memo.dateUploadedToDash && memo.dashLink ? 'Pending Approval'
@@ -252,7 +277,9 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
       const reference = stage === 'pass' || stage === 'cota' ? { otcaId: row.id }
         : stage === 'sis-fs' ? { studyId: row.id } : { memoId: row.id };
       const after = await activitySnapshot(tx, stage, row.id);
-      const changes = activityChanges(before, after, queueFields(stage, false));
+      const fields = queueFields(stage, false);
+      if (stage === 'cota') fields.push({ key: 'cotaStatus', label: 'COTA status', kind: 'choice' });
+      const changes = activityChanges(before, after, fields);
       if (!recordId || changes.length) await tx.activityEvent.create({
         data: { ...reference, actorId, kind: recordId ? 'ASSIGNMENT_UPDATED' : stage === 'cota' ? 'COTA_STAGE_ADDED' : 'ASSIGNMENT_ADDED', occurredAt: new Date(), changes },
       });
@@ -260,12 +287,25 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
     await audit(tx, recordId ? 'WORK_QUEUE_UPDATED' : 'WORK_QUEUE_ADDED', actorId, row.id,
       JSON.parse(JSON.stringify({ stage, fields: Object.keys(parsed), changes: parsed })));
     return row;
-  });
+  };
+  return existingTx ? write(existingTx) : transaction(write);
 }
 
 workQueue.post('/work-queue/:stage', async (req, res) => {
   const stage = stageSchema.parse(req.params.stage);
-  res.status(201).json(await save(stage, req.body, actor(req).id));
+  const actorId = actor(req).id;
+  if (stage === 'connection' && Array.isArray(req.body)) {
+    const requirements = z.array(z.unknown()).min(1).max(50).parse(req.body);
+    const rows = await transaction(async tx => {
+      const created = [];
+      for (const requirement of requirements) {
+        created.push(await save(stage, requirement, actorId, undefined, tx));
+      }
+      return created;
+    });
+    return res.status(201).json(rows);
+  }
+  res.status(201).json(await save(stage, req.body, actorId));
 });
 
 workQueue.patch('/work-queue/:stage/:id', async (req, res) => {

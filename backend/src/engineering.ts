@@ -82,7 +82,8 @@ engineering.get(['/plants/:id/otca', '/plants/:id/cota'], async (req, res) => {
       plants: { some: { targetId: id } },
       ...(req.path.replace(/\/$/, '').endsWith('/cota') ? cotaStarted : {}),
     },
-    select: otcaSelect, orderBy: { id: 'asc' }, ...page(req),
+    select: { ...otcaSelect, cotaDashLink: true, cotaDocumentLink: true },
+    orderBy: { id: 'asc' }, ...page(req),
   }));
 });
 
@@ -91,7 +92,20 @@ engineering.get('/plants/:id/sis-fs', async (req, res) => {
   if (!await db.plant.findUnique({ where: { id }, select: { id: true } })) return fail(404, 'Plant not found');
   res.json(await db.study.findMany({
     where: { plants: { some: { targetId: id } } },
-    select: studySelect, orderBy: { id: 'asc' }, ...page(req),
+    select: {
+      ...studySelect,
+      sisDashLink: true,
+      sisDocumentLink: true,
+      connectionRequirementByStudy: {
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          detailsOfGridConnectionRequirements: true,
+          component: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: { id: 'asc' }, ...page(req),
   }));
 });
 
@@ -186,7 +200,8 @@ engineering.get('/workload/attention', async (req, res) => {
     ? { AND: [accessPersonnel, { id: personnelId }] }
     : engineerId || viewer.role !== 'MANAGER' ? { user: engineer }
     : section ? { group: { has: section } } : undefined;
-  const assignee = { engineer: { select: { name: true } }, plants: {
+  const engineerSummaryFields = { id: true, name: true, group: true } as const;
+  const assignee = { engineer: { select: engineerSummaryFields }, plants: {
     orderBy: { targetId: 'asc' as const }, select: { target: { select: { id: true, name: true } } },
   } };
   const memoScope: Prisma.MemoWhereInput = !personnel ? {}
@@ -204,14 +219,20 @@ engineering.get('/workload/attention', async (req, res) => {
     });
     const memos = await tx.memo.findMany({
       where: memoScope,
-      select: { ...memoWorkloadSelect, ...assignee, letter: { select: { author: { select: { name: true } } } } },
+      select: { ...memoWorkloadSelect, ...assignee, letter: { select: { author: {
+        select: { id: true, name: true, personnel: { select: engineerSummaryFields } },
+      } } } },
     });
     const cotaIds = new Set(cota.map(row => row.id));
     return {
       pass: otca.filter(row => !cotaIds.has(row.id)),
       cota: otca.filter(row => cotaIds.has(row.id)),
       studies,
-      memos: memos.map(({ letter, ...row }) => ({ ...row, engineer: row.engineer ?? letter?.author ?? null })),
+      memos: memos.map(({ letter, ...row }) => {
+        const author = letter?.author;
+        const fallback = author && { id: author.id, name: author.name, group: author.personnel?.group ?? [] };
+        return { ...row, engineer: row.engineer ?? fallback ?? null };
+      }),
     };
   }, { isolationLevel: 'RepeatableRead' });
   res.json(result);

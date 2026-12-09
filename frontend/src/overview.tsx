@@ -56,7 +56,7 @@ const cards = [
   {
     key: "fullyGridReadyPlants",
     label: "Fully Grid Ready",
-    detail: "Can Collect Immediately",
+    detail: "Can Connect Immediately",
     icon: Check,
     tone: "green",
     filter: "fully-grid-ready",
@@ -72,7 +72,7 @@ const cards = [
   {
     key: "mismatchedPlants",
     label: "Mismatched",
-    detail: "Schedule intervention needed",
+    detail: "Intervention needed",
     icon: CircleAlert,
     tone: "red",
     filter: "mismatched",
@@ -237,7 +237,7 @@ function ReadinessTimeline({
                         <div className="timeline-interim-projects">
                           <strong>Interim project details</strong>
                           <div>
-                            <DetailLink to={"/activities?" + new URLSearchParams({ tab: "memos", record: project.memoId })}>
+                            <DetailLink editable to={"/activities?" + new URLSearchParams({ tab: "memos", record: project.memoId })}>
                               {project.title || "Open interim memo"}
                             </DetailLink>
                           </div>
@@ -395,6 +395,20 @@ export function Overview() {
   });
   const rows = groupFilter(timeline.data ?? [], filter);
   const groups = groupPlants(rows);
+  const chartQuery = filter === "all" ? summary : timeline;
+  const capacityTotals = new Map<string, number>();
+  if (filter !== "all") {
+    for (const [plant] of groups) {
+      const mw = plant.ratedCapacityMw ?? 0;
+      if (mw <= 0) continue;
+      const type = plant.plantType?.trim() || "Unspecified type";
+      capacityTotals.set(type, (capacityTotals.get(type) ?? 0) + mw);
+    }
+  }
+  const chartData = filter === "all"
+    ? summary.data?.capacityByPlantType ?? []
+    : [...capacityTotals].map(([name, capacityMw]) => ({ name, capacityMw }))
+      .sort((a, b) => b.capacityMw - a.capacityMw || a.name.localeCompare(b.name));
   const pageSize = 10;
   const currentPage = Math.min(
     page,
@@ -484,15 +498,15 @@ export function Overview() {
           <section
             className="overview-capacity"
             aria-labelledby="overview-capacity-title"
-            aria-busy={summary.isPending}
+            aria-busy={chartQuery.isPending}
           >
             <h2 id="overview-capacity-title">Rated capacity by plant type</h2>
-            {summary.isPending ? (
+            {chartQuery.isPending ? (
               <p className="empty" role="status">
                 Loading rated capacity…
               </p>
             ) : (
-              summary.data && (
+              chartQuery.isSuccess && (
                 <Suspense
                   fallback={
                     <p className="empty" role="status">
@@ -501,7 +515,7 @@ export function Overview() {
                   }
                 >
                   <PlantCapacityChart
-                    data={summary.data.capacityByPlantType ?? []}
+                    data={chartData}
                   />
                 </Suspense>
               )

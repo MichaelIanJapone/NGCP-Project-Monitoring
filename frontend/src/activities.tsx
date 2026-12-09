@@ -12,7 +12,7 @@ type Context = {
   id: string;
   legacyId: number | null;
   status: string | null;
-  engineer?: { name: string | null } | null;
+  engineer?: { name: string | null; id?: string; group?: string[] } | null;
   plants?: { target: { id: string; name: string | null } }[];
 };
 type Raw = Context & {
@@ -149,6 +149,7 @@ export function Details({
   close,
   editable = false,
   description,
+  actions,
   besidePlant = false,
   children,
 }: {
@@ -157,6 +158,7 @@ export function Details({
   close: () => void;
   editable?: boolean;
   description?: string;
+  actions?: ReactNode;
   besidePlant?: boolean;
   children?: ReactNode;
 }) {
@@ -188,6 +190,7 @@ export function Details({
             "workload-projects",
             "workload-attention",
             "activity-queue",
+            "work-queue",
             "activity-events",
             "plant-links",
           ].includes(String(query.queryKey[0])),
@@ -240,6 +243,7 @@ export function Details({
           <Dialog.Description>
             {description ?? stages[row.kind].label + " record"}
           </Dialog.Description>
+          {actions}
           <div className="activity-summary">
             <span>
               {row.status || "Status not recorded"}

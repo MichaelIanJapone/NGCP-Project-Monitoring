@@ -4,7 +4,7 @@ import type { User } from "./lib/api";
 import { PlantPreview } from "./plant-directory";
 
 type ActivityStage = "pass" | "cota" | "sis-fs" | "memos";
-type Target = { type: "plant"; id: string } | { type: "queue"; stage: ActivityStage | "tdp"; id: string; besidePlant?: boolean };
+type Target = { type: "plant"; id: string } | { type: "queue"; stage: ActivityStage | "tdp"; id: string; besidePlant?: boolean; editable?: boolean };
 const OpenDetail = createContext<((target: Target, trigger: HTMLElement) => void) | null>(null);
 const QueuePreview = lazy(() => import("./work-queue").then(({ QueuePreview }) => ({ default: QueuePreview })));
 
@@ -21,7 +21,7 @@ function detailTarget(to: string): Target | null {
   return null;
 }
 
-export function DetailLink({ to, onClick, besidePlant, ...props }: Omit<ComponentProps<typeof Link>, "to"> & { to: string; besidePlant?: boolean }) {
+export function DetailLink({ to, onClick, besidePlant, editable, ...props }: Omit<ComponentProps<typeof Link>, "to"> & { to: string; besidePlant?: boolean; editable?: boolean }) {
   const open = useContext(OpenDetail);
   return (
     <Link {...props} to={to} onClick={event => {
@@ -31,7 +31,7 @@ export function DetailLink({ to, onClick, besidePlant, ...props }: Omit<Componen
       const target = detailTarget(to);
       if (!target) return;
       event.preventDefault();
-      open(target.type === "queue" ? { ...target, besidePlant } : target, event.currentTarget);
+      open(target.type === "queue" ? { ...target, besidePlant, editable } : target, event.currentTarget);
     }} />
   );
 }
@@ -53,7 +53,7 @@ export function DetailPreviews({ user, children }: { user: User; children: React
         return (
           <Suspense key={index + target.id} fallback={<p className="detail-preview-loading" role="status">Loading details…</p>}>
             {target.type === "plant" ? <PlantPreview id={target.id} user={user} close={close} />
-              : <QueuePreview stage={target.stage} id={target.id} user={user} close={close} besidePlant={target.besidePlant} />}
+              : <QueuePreview stage={target.stage} id={target.id} user={user} close={close} besidePlant={target.besidePlant} editable={target.editable} />}
           </Suspense>
         );
       })}

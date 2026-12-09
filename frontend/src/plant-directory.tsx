@@ -14,18 +14,23 @@ import {
   ArrowUpRight,
   Building2,
   CalendarDays,
+  Download,
   FileSpreadsheet,
   FolderOpen,
   Plus,
   Search,
   X,
 } from "lucide-react";
-import { api, ApiError, type User } from "./lib/api";
+import { api, ApiError, type Summary, type User } from "./lib/api";
 import { headers, parsePlantRows } from "./lib/plant-import";
 import { monthLabel } from "./lib/readiness";
+import { activityClock } from "./lib/activity-clock";
+import { useManilaToday } from "./lib/use-manila-today";
+import { DeadlineStatus } from "./activities";
 import { Button } from "./components/ui/button";
 import {
   PlantFilters,
+  describePowerPlantFilters,
   plantFilterQuery,
   type PlantFilterValues,
 } from "./components/plant-filters";
@@ -40,15 +45,19 @@ import {
 import "./plant-directory.css";
 
 const PlantMap = lazy(() => import("./plant-map"));
+const PlantCapacityChart = lazy(() => import("./components/plant-capacity-chart"));
 const QueueEditor = lazy(() => import("./work-queue").then(({ QueueEditor }) => ({ default: QueueEditor })));
+const connectionActivity = { stage: "connection", tab: "tdp", label: "Grid Connection Requirement" } as const;
 const plantActivityTypes = [
   { stage: "pass", tab: "otca", label: "OTCA / PASS" },
   { stage: "cota", tab: "cota", label: "COTA" },
   { stage: "sis-fs", tab: "sis-fs", label: "SIS / FS" },
+  connectionActivity,
   { stage: "memos", tab: "memo", label: "Memo" },
 ] as const;
 const locationCapacityFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 6 });
 type RegionSummary = {
+  capacityByPlantType: Summary["capacityByPlantType"];
   plantsByNgcpLocation: {
     region: string | null;
     plantCount: number;
@@ -74,8 +83,12 @@ type Plant = {
   gea: { geaStatus: string | null } | null;
   doeStatus: string | null;
   calculatedPlanningRiskStatus?: string;
+  sisExempted?: boolean;
   connectionStatus: { classification: string | null } | null;
   connectionSubstation?: { substationName: string | null } | null;
+  voltageLevel?: string | null;
+  connectionConfiguration?: string | null;
+  proposedConnectionScheme?: string | null;
   assignments?: { engineer: { id: string } }[];
   groupImplementor: string | null;
   ratedMwacCapacityAsPerDoeFile: number | null;
@@ -96,15 +109,24 @@ type Otca = {
   cotaSubmissionDateForReview: string | null;
   cotaDashUploadingDate: string | null;
   cotaReleasedDateToRra: string | null;
+  cotaDashLink: string | null;
+  cotaDocumentLink: string | null;
   applicationDate: string | null;
 };
 type Study = {
+  sisDashLink: string | null;
+  sisDocumentLink: string | null;
   id: string;
   legacyId: number | null;
   sisCode: string | null;
   sisReportType: string | null;
   status: string | null;
   fsStatus: string | null;
+  connectionRequirementByStudy: {
+    id: string;
+    detailsOfGridConnectionRequirements: string | null;
+    component: { name: string | null } | null;
+  }[];
 };
 type Memo = {
   id: string;
@@ -115,6 +137,8 @@ type Memo = {
 type Connection = {
   id: string;
   studyId: string | null;
+  componentId: string | null;
+  study?: { sisCode: string | null } | null;
   detailsOfGridConnectionRequirements: string | null;
   component: {
     name: string | null;
@@ -240,6 +264,30 @@ function Pagination({
     </div>
   );
 }
+function ApplicationLinks({ stage, dash, document }: {
+  stage: "COTA" | "SIS";
+  dash: string | null;
+  document: string | null;
+}) {
+  const links = [
+    { label: stage + " DASH link", value: dash },
+    { label: stage + " document link", value: document },
+  ].flatMap(({ label, value }) => {
+    const url = value ? URL.parse(value.trim()) : null;
+    return url && (url.protocol === "https:" || url.protocol === "http:")
+      ? [{ label, href: url.href }]
+      : [];
+  });
+  if (!links.length) return null;
+  return (
+    <div className="plant-application-links">
+      {links.map(({ label, href }) => (
+        <a key={label} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
+      ))}
+    </div>
+  );
+}
+
 function LinkedRecords<T extends { id: string }>({
   user,
   plant,
@@ -308,7 +356,8 @@ function PlantDetails({
   edit: () => void;
   children?: ReactNode;
 }) {
-  const [activity, setActivity] = useState<(typeof plantActivityTypes)[number] | null>(null);
+  const today = useManilaToday();
+  const [activity, setActivity] = useState<((typeof plantActivityTypes)[number] & { requirement?: Connection }) | null>(null);
   const [linkedTab, setLinkedTab] = useState("otca");
   const [activityNotice, setActivityNotice] = useState("");
   const plant = useQuery({
@@ -370,7 +419,18 @@ function PlantDetails({
           {activity && (
             <Suspense fallback={<p className="plant-message" role="status">Loading activity form…</p>}>
               <QueueEditor
-                state={{ stage: activity.stage, plant: { id, name: record.name || "Unnamed plant" } }}
+                state={{
+                  stage: activity.stage,
+                  plant: { id, name: record.name || "Unnamed plant" },
+                  row: activity.requirement ? {
+                    id: activity.requirement.id,
+                    studyId: activity.requirement.studyId,
+                    componentId: activity.requirement.componentId,
+                    detailsOfGridConnectionRequirements: activity.requirement.detailsOfGridConnectionRequirements,
+                    legacyId: null,
+                    status: null,
+                  } : undefined,
+                }}
                 user={user}
                 close={() => setActivity(null)}
                 onSaved={() => {
@@ -405,6 +465,18 @@ function PlantDetails({
               </div>
             )}
             <div>
+              <dt>Voltage level</dt>
+              <dd>{record.voltageLevel?.trim() || "—"}</dd>
+            </div>
+            <div>
+              <dt>Connection configuration</dt>
+              <dd>{record.connectionConfiguration?.trim() || "—"}</dd>
+            </div>
+            <div>
+              <dt>Proposed connection scheme</dt>
+              <dd>{record.proposedConnectionScheme?.trim() || "—"}</dd>
+            </div>
+            <div>
               <dt>Plant status</dt>
               <dd>
                 <Status value={record.plantStatus} />
@@ -415,13 +487,10 @@ function PlantDetails({
               <dd><Status value={record.calculatedPlanningRiskStatus ?? null} /></dd>
             </div>
           </dl>
+          {children}
           <details className="plant-source">
             <summary>DOE and legacy record fields</summary>
             <dl className="plant-facts">
-              <div>
-                <dt>Access ID</dt>
-                <dd>{record.legacyId ?? "—"}</dd>
-              </div>
               <div>
                 <dt>Plant completion</dt>
                 <dd>
@@ -462,8 +531,8 @@ function PlantDetails({
               <Tabs.Trigger value="otca">OTCA / PASS</Tabs.Trigger>
               <Tabs.Trigger value="cota">COTA</Tabs.Trigger>
               <Tabs.Trigger value="sis-fs">SIS/FS</Tabs.Trigger>
+              <Tabs.Trigger value="tdp">Grid Connection Requirements</Tabs.Trigger>
               <Tabs.Trigger value="memo">Memos</Tabs.Trigger>
-              <Tabs.Trigger value="tdp">TDP projects</Tabs.Trigger>
             </Tabs.List>
             <Tabs.Content value="otca">
               <LinkedRecords<Otca>
@@ -513,18 +582,24 @@ function PlantDetails({
                 plant={id}
                 type="cota"
                 empty="No COTA stages are linked to this plant."
-                render={(row) => (
-                  <>
+                render={(row) => {
+                  const clock = activityClock("otca", row.cotaStartDate, row.cotaReleasedDateToRra, today,
+                    /^(completed|closed|cancelled|exempted)$/i.test(row.cotaStatus?.trim() ?? ""),
+                    row.cotaStopDate, row.cotaResumeDate);
+                  return <>
                     <DetailLink besidePlant className="work-record" to={activityLink("cota", row.id)}>
                       {row.number != null ? "COTA · OTCA " + row.number : "COTA stage"}
                     </DetailLink>
                     <Status value={row.cotaStatus} />
+                    {clock.label === "Stop Time" && <DeadlineStatus clock={{ ...clock, tone: "amber" }} />}
                     <p>COTA start date {formatDate(row.cotaStartDate)}</p>
-                  </>
-                )}
+                    <ApplicationLinks stage="COTA" dash={row.cotaDashLink} document={row.cotaDocumentLink} />
+                  </>;
+                }}
               />
             </Tabs.Content>
             <Tabs.Content value="sis-fs">
+              {record.sisExempted && <p className="plant-message">SIS status <Status value="Exempted" /></p>}
               <LinkedRecords<Study>
                 user={user}
                 plant={id}
@@ -542,8 +617,15 @@ function PlantDetails({
                           : "SIS/FS record #" + row.legacyId)}
                     </DetailLink>
                     <Status value={row.status} />
+                    {row.connectionRequirementByStudy?.map((requirement) => (
+                      <p key={requirement.id}>
+                        {requirement.detailsOfGridConnectionRequirements?.trim() ||
+                          requirement.component?.name || "Grid connection requirement"}
+                      </p>
+                    ))}
                     {row.sisReportType && <p>{row.sisReportType}</p>}
                     {row.fsStatus && <p>FS status {row.fsStatus}</p>}
+                    <ApplicationLinks stage="SIS" dash={row.sisDashLink} document={row.sisDocumentLink} />
                   </>
                 )}
               />
@@ -569,6 +651,12 @@ function PlantDetails({
               />
             </Tabs.Content>
             <Tabs.Content value="tdp">
+              <div className="directory-actions">
+                <Button onClick={() => {
+                  setActivityNotice("");
+                  setActivity(connectionActivity);
+                }}><Plus size={16} aria-hidden="true" /> Add requirement</Button>
+              </div>
               <LinkedRecords<Connection>
                 user={user}
                 plant={id}
@@ -576,36 +664,29 @@ function PlantDetails({
                 empty="No transmission connection requirements are linked to this plant."
                 render={(row) => {
                   const project = row.component?.project;
-                  const title =
-                    project?.name ||
-                    row.component?.name ||
-                    "Connection requirement";
-                  const destination = project
-                    ? "/tdp-projects?" +
-                      new URLSearchParams({ record: project.id })
-                    : row.studyId
-                      ? activityLink("sis-fs", row.studyId)
-                      : null;
+                  const componentName = row.component?.name || project?.name || "TDP component";
                   return (
                     <>
-                      {destination ? (
-                        <DetailLink besidePlant className="work-record" to={destination}>
-                          {title}
-                        </DetailLink>
-                      ) : (
-                        <strong>{title}</strong>
-                      )}
-                      <Status
-                        value={row.component?.project?.ercStatus ?? null}
-                      />
-                      {row.component?.project && row.component.name && (
-                        <p>{row.component.name}</p>
+                      <strong>{row.detailsOfGridConnectionRequirements || "Connection requirement"}</strong>
+                      <Button onClick={() => {
+                        setActivityNotice("");
+                        setActivity({ ...connectionActivity, requirement: row });
+                      }}>Edit</Button>
+                      {row.studyId && (
+                        <p>SIS/FS report{" "}<DetailLink besidePlant className="work-record" to={activityLink("sis-fs", row.studyId)}>
+                          {row.study?.sisCode || "Open SIS/FS report"}
+                        </DetailLink></p>
                       )}
                       {row.component && (
-                        <p>Component ETC {formatDate(row.component.etc)}</p>
+                        <p>TDP component{" "}{project ? (
+                          <DetailLink besidePlant className="work-record" to={"/tdp-projects?" + new URLSearchParams({ record: project.id })}>
+                            {componentName}
+                          </DetailLink>
+                        ) : componentName}</p>
                       )}
-                      {row.detailsOfGridConnectionRequirements && (
-                        <p>{row.detailsOfGridConnectionRequirements}</p>
+                      {project?.ercStatus && <Status value={project.ercStatus} />}
+                      {row.component && (
+                        <p>Component ETC {formatDate(row.component.etc)}</p>
                       )}
                     </>
                   );
@@ -613,7 +694,6 @@ function PlantDetails({
               />
             </Tabs.Content>
           </Tabs.Root>
-          {children}
         </>
       )}
     </Panel>
@@ -666,6 +746,8 @@ function PlantEntry({
             "plant-directory",
             "plant-map",
             "plant-region-summary",
+            "plant-entry-options",
+            "plant-filter-options",
             "summary",
             "timeline",
             "workload-projects",
@@ -685,6 +767,9 @@ function PlantEntry({
     if (!options.isSuccess) return;
     const plant = readPlantEntry(new FormData(event.currentTarget));
     if (!plant.name) return setReadError("Enter a plant name.");
+    if (plant.location && (!plant.location.municipality || !plant.location.province)) {
+      return setReadError("Enter both the city or municipality and the province.");
+    }
     setReadError("");
     mutation.mutate([plant]);
   }
@@ -853,6 +938,62 @@ export function PowerPlants() {
   const [expandedRegion, setExpandedRegion] = useState<{ name: string | null } | null>(null);
   const hasFilters = Boolean(plantFilterQuery(filters));
   const filterQuery = plantFilterQuery(filters, queryText);
+  const exportPlants = useMutation({
+    mutationFn: async (query: string) => {
+      const summaryRequest = Promise.all([
+        api<RegionSummary>("/plants/region-summary?" + query),
+        describePowerPlantFilters(query),
+      ]);
+      const [summary, filterRows] = await summaryRequest;
+      const params = new URLSearchParams(query);
+      params.set("limit", "100");
+      const plants: Plant[] = [];
+      for (let page = 1; ; page++) {
+        params.set("page", String(page));
+        const batch = await api<Plant[]>("/plants?" + params);
+        plants.push(...batch);
+        if (batch.length < 100) break;
+        if (page === 10000) throw new Error("Export exceeds the plant directory page limit.");
+      }
+      const { downloadPlants } = await import("./lib/plant-export");
+      downloadPlants([
+        {
+          name: "Summary", widths: [34, 58], rows: [
+            ["Metric", "Value"],
+            ["Total plants", summary.totalPlants],
+            ["Total rated capacity (MWac)", summary.totalRatedCapacityMwac],
+            ["Plants with rated capacity", summary.plantsWithRatedCapacity],
+            [], ["Applied filter", "Selection"], ...filterRows,
+          ],
+        },
+        {
+          name: "NGCP Region and District", widths: [25, 28, 17, 30], rows: [
+            ["NGCP Region", "NGCP District", "Total Plants", "Total Rated Capacity (MWac)"],
+            ...summary.plantsByNgcpLocation.flatMap(({ region, plantCount, capacityMw, districts }) => [
+              [region ?? "Unassessed", "Region subtotal", plantCount, capacityMw],
+              ...districts.map(district => [
+                region ?? "Unassessed", district.district ?? "Unclassified", district.plantCount, district.capacityMw,
+              ]),
+            ]),
+            ["Grand total", null, summary.totalPlants, summary.totalRatedCapacityMwac],
+          ],
+        },
+        {
+          name: "Power Plants", widths: [56, 34, 20, 33, 24, 16, 32, 20, 24], filter: true, rows: [
+            ["Power Plant", "Developer / Company", "Plant Type", "Location", "Rated Capacity (MWac)", "Latest COD", "Plant Status", "DOE Status", "DOE Task Force 200"],
+            ...plants.map(plant => {
+              const cod = plant.effectiveCod ?? plant.latestCod;
+              return [
+              plant.name, plant.company, plant.type?.plantType, locations(plant),
+              plant.ratedMwacCapacityAsPerDoeFile, cod ? new Date(cod.slice(0, 10) + "T00:00:00Z") : null,
+              plant.plantStatus, plant.doeStatus, plant.includedInDoeTaskForce200Projects,
+              ];
+            }),
+          ],
+        },
+      ]);
+    },
+  });
   const regionalSummary = useQuery({
     queryKey: ["plant-region-summary", user.id, filterQuery],
     queryFn: ({ signal }) =>
@@ -892,8 +1033,12 @@ export function PowerPlants() {
   };
   return (
     <section className="plant-directory" aria-label="Power Plants">
-      {canCreate && (
-          <div className="directory-actions plant-directory-actions">
+      <div className="directory-actions plant-directory-actions">
+        <Button disabled={exportPlants.isPending} onClick={() => exportPlants.mutate(filterQuery)}>
+          <Download size={17} aria-hidden="true" /> {exportPlants.isPending ? "Exporting…" : "Export to Excel"}
+        </Button>
+        {canCreate && (
+          <>
             <Button
               onClick={(event) => {
                 remember(event.currentTarget);
@@ -911,85 +1056,11 @@ export function PowerPlants() {
             >
               <Plus size={17} /> Add plant
             </Button>
-          </div>
-      )}
-      <div className="plant-directory-controls">
-        <section
-          className="plant-dashboard"
-          aria-label="Power plant metrics"
-          aria-busy={regionalSummary.isPending}
-        >
-          <div className="plant-metric">
-            <span>Total Plants</span>
-            <strong>{regionalSummary.data?.totalPlants.toLocaleString("en-PH") ?? "—"}</strong>
-          </div>
-          <div className="plant-metric">
-            <span>Total rated capacity</span>
-            <strong>
-              {regionalSummary.data?.totalRatedCapacityMwac == null
-                ? "—"
-                : capacity(regionalSummary.data.totalRatedCapacityMwac)}
-            </strong>
-            <small>
-              {regionalSummary.data
-                ? regionalSummary.data.plantsWithRatedCapacity +
-                  " of " +
-                  regionalSummary.data.totalPlants +
-                  " plants with DOE-rated capacity"
-                : "DOE-rated capacity"}
-            </small>
-          </div>
-        </section>
-        {regionalSummary.data && (
-          <details className="plant-ngcp-breakdown">
-            <summary>NGCP region and district</summary>
-          <div className="ngcp-location-table">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">NGCP Region</th>
-                  <th scope="col">NGCP District</th>
-                  <th scope="col">Total Plants</th>
-                  <th scope="col">Total Rated Capacity (MW)</th>
-                </tr>
-              </thead>
-              {regionalSummary.data.plantsByNgcpLocation.map(({ region, plantCount, capacityMw, districts }) => {
-                const expanded = expandedRegion?.name === region;
-                return (
-                  <tbody key={JSON.stringify(region)}>
-                    <tr className="ngcp-region-total">
-                      <th scope="row">
-                        <Button aria-expanded={expanded} onClick={() => setExpandedRegion(expanded ? null : { name: region })}>
-                          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                          {region ?? "Unclassified"}
-                        </Button>
-                      </th>
-                      <td>Region subtotal</td>
-                      <td>{plantCount.toLocaleString("en-PH")}</td>
-                      <td>{locationCapacityFormat.format(capacityMw)}</td>
-                    </tr>
-                    {expanded && districts.map(({ district, plantCount, capacityMw }) => (
-                      <tr key={JSON.stringify(district)}>
-                        <td>{region ?? "Unclassified"}</td>
-                        <th scope="row">{district ?? "Unclassified"}</th>
-                        <td>{plantCount.toLocaleString("en-PH")}</td>
-                        <td>{locationCapacityFormat.format(capacityMw)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                );
-              })}
-              <tfoot>
-                <tr>
-                  <th scope="row" colSpan={2}>Total</th>
-                  <td>{regionalSummary.data.totalPlants.toLocaleString("en-PH")}</td>
-                  <td>{locationCapacityFormat.format(regionalSummary.data.totalRatedCapacityMwac ?? 0)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          </details>
+          </>
         )}
+      </div>
+      {exportPlants.isError && <p className="directory-notice" role="alert">Couldn’t export plants. Try again.</p>}
+      <div className="plant-directory-controls">
         <PlantFilters
           powerPlants
           userId={user.id}
@@ -1000,6 +1071,64 @@ export function PowerPlants() {
           }}
         />
       </div>
+      {regionalSummary.data && (
+        <div className="plant-summary-split">
+        <section className="plant-ngcp-breakdown" aria-labelledby="ngcp-location-heading">
+          <h2 id="ngcp-location-heading">NGCP region and district</h2>
+        <div className="ngcp-location-table" role="region" aria-labelledby="ngcp-location-heading" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">NGCP Region</th>
+                <th scope="col">NGCP District</th>
+                <th scope="col">Total Plants</th>
+                <th scope="col">Total Rated Capacity (MW)</th>
+              </tr>
+            </thead>
+            {regionalSummary.data.plantsByNgcpLocation.map(({ region, plantCount, capacityMw, districts }) => {
+              const expanded = expandedRegion?.name === region;
+              return (
+                <tbody key={JSON.stringify(region)}>
+                  <tr className="ngcp-region-total">
+                    <th scope="row">
+                      <Button aria-expanded={expanded} onClick={() => setExpandedRegion(expanded ? null : { name: region })}>
+                        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+                        {region ?? "Unassessed"}
+                      </Button>
+                    </th>
+                    <td>Region subtotal</td>
+                    <td>{plantCount.toLocaleString("en-PH")}</td>
+                    <td>{locationCapacityFormat.format(capacityMw)}</td>
+                  </tr>
+                  {expanded && districts.map(({ district, plantCount, capacityMw }) => (
+                    <tr key={JSON.stringify(district)}>
+                      <td>{region ?? "Unassessed"}</td>
+                      <th scope="row">{district ?? "Unclassified"}</th>
+                      <td>{plantCount.toLocaleString("en-PH")}</td>
+                      <td>{locationCapacityFormat.format(capacityMw)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              );
+            })}
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={2}>Total</th>
+                <td>{regionalSummary.data.totalPlants.toLocaleString("en-PH")}</td>
+                <td>{locationCapacityFormat.format(regionalSummary.data.totalRatedCapacityMwac ?? 0)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        </section>
+        <section className="overview-capacity" aria-labelledby="directory-capacity-heading">
+          <h2 id="directory-capacity-heading">Rated capacity by plant type</h2>
+          <Suspense fallback={<p className="empty" role="status">Loading chart…</p>}>
+            <PlantCapacityChart data={regionalSummary.data.capacityByPlantType ?? []} />
+          </Suspense>
+        </section>
+        </div>
+      )}
       {regionalSummary.isError && (
         <p className="notice" role="alert">
           Couldn’t load plant metrics.{" "}

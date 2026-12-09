@@ -90,8 +90,8 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  margin-bottom: 1rem;
-  padding-block: 0.35rem 0.65rem;
+  margin-bottom: 0.5rem;
+  padding-block: 0.35rem 0.25rem;
 }
 .plant-directory-controls .directory-filters {
   flex-wrap: nowrap;
@@ -433,6 +433,16 @@
   padding: 0.75rem 0.25rem;
   overflow-wrap: anywhere;
 }
+.plant-application-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.35rem;
+}
+.plant-application-links a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .plant-references li strong {
   display: inline-block;
   margin-right: 0.55rem;
@@ -581,6 +591,40 @@
   font-weight: 650;
   margin-bottom: 0.35rem;
 }
+.plant-location-matches {
+  display: grid;
+  gap: 0.25rem;
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+}
+.plant-location-matches .ui-button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+.plant-named-choice {
+  position: relative;
+  min-width: 0;
+}
+.plant-named-choice-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem;
+}
+.plant-named-choice-menu {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 100%;
+  margin-top: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 22px #0002;
+}
 .plant-location-options > div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -625,35 +669,6 @@
   align-content: start;
 }
 
-.plant-dashboard {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0.65rem;
-}
-.plant-metric {
-  display: grid;
-  align-content: start;
-  gap: 0.4rem;
-  padding: 0.85rem 1rem;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--workspace-radius);
-}
-.plant-metric span {
-  font-size: 0.85rem;
-  font-weight: 650;
-}
-.plant-metric strong {
-  font-size: 1.55rem;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.plant-metric small {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
 .directory-region {
   display: flex;
   align-items: center;
@@ -668,25 +683,57 @@
   padding: 0.5rem 0.65rem;
   border-radius: 7px;
 }
-@media (max-width: 480px) {
-  .plant-dashboard {
-    grid-template-columns: 1fr;
+.plant-summary-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 0.75rem;
+}
+.plant-summary-split > .overview-capacity {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 1rem;
+}
+.plant-summary-split .overview-capacity-content {
+  flex: 1;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.plant-summary-split .overview-capacity-plot {
+  height: clamp(18rem, 31vw, 26rem);
+}
+.plant-summary-split .overview-capacity-legend {
+  font-size: 0.85rem;
+  gap: 0.4rem;
+}
+@media (max-width: 999px) {
+  .plant-summary-split {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-
+@media (max-width: 560px) {
+  .plant-summary-split .overview-capacity-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plant-summary-split .overview-capacity-plot {
+    height: clamp(14rem, 75vw, 22rem);
+  }
+}
 .plant-ngcp-breakdown {
-  margin-bottom: 0.75rem;
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--workspace-radius);
   background: var(--surface);
 }
-.plant-ngcp-breakdown > summary {
-  cursor: pointer;
+.plant-ngcp-breakdown > h2 {
   padding: 0.7rem 1rem;
+  font-size: 0.9rem;
   font-weight: 650;
 }
 .ngcp-location-table {
-  overflow-x: auto;
+  max-height: clamp(16rem, 42vh, 24rem);
+  overflow: auto;
 }
 .ngcp-location-table table {
   width: 100%;
@@ -697,6 +744,13 @@
   padding: 0.65rem 0.8rem;
   text-align: left;
   border-bottom: 1px solid var(--line);
+}
+.ngcp-location-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-secondary);
+  box-shadow: 0 1px var(--line);
 }
 .ngcp-location-table :is(thead th:nth-child(n + 3), td:nth-last-child(-n + 2)) {
   text-align: right;

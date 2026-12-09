@@ -7,6 +7,8 @@ import { actor, type Actor } from './security.js';
 import { engineerScope } from './scope.js';
 import { activityChanges } from './activity-changes.js';
 import { stageFields } from './work-queue-fields.js';
+import { calculateCotaStatus, cotaMilestones } from './cota-status.js';
+import { refreshSisStatus, sisMilestones, sisReleaseFields, validateSisReleaseLinks } from './sis-status.js';
 
 export const activityRecords = Router();
 const kinds = ['otca', 'sis-fs', 'memos'] as const;
@@ -17,7 +19,7 @@ const status = z.string().trim().min(1).max(255);
 const otcaInput = z.object({
   activePassDeadline: calendar.optional(), cotaStartDate: calendar.optional(),
   cotaSubmissionDateForReview: calendar.optional(), cotaDashUploadingDate: calendar.optional(),
-  cotaReleasedDateToRra: calendar.optional(), status: status.optional(), cotaStatus: status.optional(),
+  cotaReleasedDateToRra: calendar.optional(), status: status.optional(),
 }).strict();
 const studyInput = z.object({
   targetStartDateInOos: calendar.optional(), actualStartDateOfSisEngineer: calendar.optional(),
@@ -60,17 +62,35 @@ for (const kind of kinds) {
       const where = { id: identifier };
       const before = kind === 'otca' ? await tx.otca.findUniqueOrThrow({ where })
         : kind === 'sis-fs' ? await tx.study.findUniqueOrThrow({ where }) : await tx.memo.findUniqueOrThrow({ where });
-      if (kind === 'otca') await tx.otca.update({ where, data: otcaInput.parse(req.body) });
-      else if (kind === 'sis-fs') await tx.study.update({ where, data: studyInput.parse(req.body) });
+      let current: Record<string, unknown> = input;
+      if (kind === 'otca') {
+        const updated = await tx.otca.update({ where, data: otcaInput.parse(req.body) });
+        if (cotaMilestones.some(key => key in input)) {
+          const cotaStatus = calculateCotaStatus(updated);
+          if (cotaStatus !== updated.cotaStatus) {
+            await tx.otca.update({ where, data: { cotaStatus } });
+            current = { ...input, cotaStatus };
+          }
+        }
+      }
+      else if (kind === 'sis-fs') {
+        const { status: manualStatus, ...milestones } = studyInput.parse(req.body);
+        if (Object.keys(milestones).length) await tx.study.update({ where, data: milestones });
+        if (sisReleaseFields.some(key => key in milestones)) await validateSisReleaseLinks(tx, identifier);
+        current = manualStatus !== undefined || sisMilestones.some(key => key in milestones)
+          ? { ...milestones, status: await refreshSisStatus(tx, identifier) }
+          : milestones;
+      }
       else await tx.memo.update({ where, data: memoInput.parse(req.body) });
-      const previous = Object.fromEntries(keys.map(key => [key, (before as Record<string, unknown>)[key]]));
-      const fields = (kind === 'otca' ? [...stageFields.pass, ...stageFields.cota] : stageFields[kind])
-        .filter(field => keys.includes(field.key));
-      const changes = activityChanges(previous, input, fields);
+      const previous = Object.fromEntries(Object.keys(current).map(key => [key, (before as Record<string, unknown>)[key]]));
+      const fields = (kind === 'otca' ? [...stageFields.pass, ...stageFields.cota,
+        { key: 'cotaStatus', label: 'COTA status', kind: 'choice' } as const] : stageFields[kind])
+        .filter(field => field.key in current);
+      const changes = activityChanges(previous, current, fields);
       if (changes.length) await tx.activityEvent.create({
         data: { [routes[kind]]: identifier, actorId: user.id, kind: 'MILESTONE_UPDATED', occurredAt: new Date(), changes },
       });
-      await audit(tx, 'ACTIVITY_UPDATED', user.id, identifier, JSON.parse(JSON.stringify({ kind, previous, changes: input })) as Prisma.InputJsonValue);
+      await audit(tx, 'ACTIVITY_UPDATED', user.id, identifier, JSON.parse(JSON.stringify({ kind, previous, changes: current })) as Prisma.InputJsonValue);
     });
     res.status(204).end();
   });

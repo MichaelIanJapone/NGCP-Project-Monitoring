@@ -7,20 +7,23 @@ import { Button } from "./ui/button";
 import "../plant-directory.css";
 
 const regions = ["Luzon", "Visayas", "Mindanao"] as const;
-const filterFields = [
-  { key: "region", label: "Region" },
-  { key: "doeStatus", label: "DOE Status" },
-  { key: "geaId", label: "GEA Status" },
-  { key: "plantTypeId", label: "Plant Type" },
-  { key: "substationId", label: "Substation" },
-] as const;
+const regionField = { key: "region", label: "Region" } as const;
+const geaField = { key: "geaId", label: "GEA Status" } as const;
+const plantTypeField = { key: "plantTypeId", label: "Plant Type" } as const;
+const substationField = { key: "substationId", label: "Substation" } as const;
 const powerPlantFields = [
+  regionField,
   { key: "ngcpRegion", label: "NGCP Region" },
   { key: "ngcpDistrict", label: "NGCP District" },
+  substationField,
+  { key: "doeStatus", label: "DOE Status" },
+  geaField,
+  plantTypeField,
   { key: "sisStatus", label: "SIS Status" },
 ] as const;
-const overviewFields = [...filterFields, { key: "taskForce200", label: "TF200" }] as const;
-const allFilterFields = [...overviewFields, ...powerPlantFields];
+const taskForceField = { key: "taskForce200", label: "TF200" } as const;
+const overviewFields = [regionField, substationField, geaField, taskForceField, plantTypeField];
+const allFilterFields = [...powerPlantFields, taskForceField];
 type FilterKey = (typeof allFilterFields)[number]["key"];
 type FilterOption = { value: string; label: string };
 type FilterOptions = Record<Exclude<FilterKey, "region" | "taskForce200">, FilterOption[]>;
@@ -46,6 +49,25 @@ export function plantFilterQuery(filters: PlantFilterValues, search = "") {
   for (const { key } of allFilterFields)
     for (const value of filters[key] ?? []) query.append(key, value);
   return query.toString();
+}
+
+export async function describePowerPlantFilters(query: string): Promise<string[][]> {
+  const params = new URLSearchParams(query);
+  if (!params.size) return [["Filters", "All plants"]];
+  const options = await api<FilterOptions>("/plants/filter-options?powerPlants=true");
+  const rows: string[][] = [];
+  const search = params.get("search");
+  if (search) rows.push(["Search", search]);
+  for (const { key, label } of powerPlantFields) {
+    const values = params.getAll(key);
+    if (!values.length) continue;
+    const choices = key === "region" ? regionOptions : options[key];
+    rows.push([label, values.map(value => choices?.find(choice => choice.value === value)?.label ?? value).join(", ")]);
+  }
+  const from = params.get("codFrom");
+  const to = params.get("codTo");
+  if (from && to) rows.push(["Latest COD range", `${from} to ${to}`]);
+  return rows;
 }
 
 function CodDateFilter({ range, apply }: { range?: CodRange; apply: (range?: CodRange) => void }) {
@@ -120,7 +142,7 @@ export function PlantFilters({
   const selectedCount = !!filters.codRange || allFilterFields.some(({ key }) => filters[key]?.length);
   return (
     <div className="directory-filters" role="group" aria-label="Plant filters">
-      {(powerPlants ? [...filterFields, ...powerPlantFields] : overviewFields).map(({ key, label }) => {
+      {(powerPlants ? powerPlantFields : overviewFields).map(({ key, label }) => {
         const staticOptions = key === "region" ? regionOptions : key === "taskForce200" ? taskForceOptions : null;
         const options = key === "region" ? regionOptions
           : key === "taskForce200" ? taskForceOptions : (filterOptions.data?.[key] ?? []);

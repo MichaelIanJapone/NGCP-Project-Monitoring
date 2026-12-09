@@ -20,6 +20,47 @@ Open `http://localhost:5173`. Vite forwards `/api` to the Express server. Set `N
 
 From `frontend/`, run `npm run build` and `npm test`. From `backend/`, run `npm run build` and `npm test`. All signed-in roles see the same organization-wide data on Overview, Power Plants, and Activities. Engineer Workload and edit permissions are scoped by role and assignment. The timeline automatically spans the available milestone dates. Selecting a KPI filters plants using the backend's plant-level classification across components.
 
+## Deploy a hosted MVP
+
+Use one Render Node web service for the React build and Express API, plus a PostgreSQL instance in the same region. Keep the repository private and start with a fresh database. Review the files in the branch before pushing, including new migrations. Keep `.env` files, database exports, and credentials out of Git. [Render web services](https://render.com/docs/web-services) · [Render Postgres setup](https://render.com/docs/postgresql-creating-connecting)
+
+1. Create Render Postgres, disable external database access, and copy its internal connection URL. Choose a paid database if you need to retain the data beyond the 30-day free database lifetime. [Render free tier limits](https://render.com/docs/free)
+2. Connect the GitHub branch containing both application packages to a paid **Node** web service so you can run migrations before deploy and bootstrap the first account through Shell. Leave **Root Directory** blank. [Deploy commands](https://render.com/docs/deploys) · [Shell access](https://render.com/docs/ssh)
+
+   | Setting | Value |
+   | --- | --- |
+   | Build Command | `npm --prefix backend ci --include=dev && npm --prefix backend run build && npm --prefix frontend ci --include=dev && npm --prefix frontend run build` |
+   | Pre-Deploy Command | `npm --prefix backend run db:deploy` |
+   | Start Command | `npm --prefix backend start` |
+   | Health Check Path | `/health` |
+
+3. Set these environment variables in the service dashboard. Use the HTTPS origin for your actual service URL. Render supplies `PORT`.
+
+   | Variable | Value |
+   | --- | --- |
+   | `NODE_VERSION` | `24` |
+   | `NODE_ENV` | `production` |
+   | `HOST` | `0.0.0.0` |
+   | `APP_ORIGIN` | `https://YOUR-SERVICE.onrender.com` |
+   | `FRONTEND_DIST_DIR` | `../frontend/dist` |
+   | `DATABASE_URL` | Internal PostgreSQL connection URL |
+   | `TRUST_PROXY_HOPS` | `1` for the standard Render web service setup |
+
+4. Deploy. In the service's Shell, create the first **Manager** account. Run this from the repository root and enter a unique, password-manager-generated password of at least 12 characters at the hidden prompt.
+
+   ```bash
+   export BOOTSTRAP_MANAGER_EMAIL='your-work-email@example.com'
+   export BOOTSTRAP_MANAGER_NAME='Your Name'
+   read -rsp 'Manager password: ' BOOTSTRAP_MANAGER_PASSWORD; printf '\n'
+   export BOOTSTRAP_MANAGER_PASSWORD
+   npm --prefix backend run manager:create
+   unset BOOTSTRAP_MANAGER_PASSWORD BOOTSTRAP_MANAGER_EMAIL BOOTSTRAP_MANAGER_NAME
+   ```
+
+5. Open `/health` and check for `{"status":"ok"}`. Open the site homepage, sign in with the email and password you supplied, and verify you can open Manager settings and refresh a page such as Power Plants directly.
+
+For a public demo, use fictional records. Every signed-in role can view the organization-wide Power Plants and Activities. Before hosting real NGCP records, use approved hosting and follow the [backend instructions for separating database privileges and importing Access data](backend/README.md#data-migration-and-database-roles).
+
 
 For browser tests, start the frontend and a backend seeded with the fictional demo records. Set the same `DEMO_PASSWORD` in the test terminal and run `npm run test:e2e` from `frontend/`. Use `$env:BROWSER_CHANNEL = 'msedge'` to use installed Microsoft Edge, or install Chromium with `npx playwright install chromium`.
 

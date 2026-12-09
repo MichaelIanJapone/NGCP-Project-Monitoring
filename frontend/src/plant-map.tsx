@@ -42,8 +42,8 @@ const capacityFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 6
 const plantType = (plant: MapPlant) => plant.type?.plantType?.trim() || "Unclassified";
 const plantColor = (type: string) => typeColors[type.toLowerCase()] ?? "#687a88";
 const circleSize = (mw: number | null) => mw != null && mw > 0
-  ? Math.round(Math.min(42, 12 + Math.sqrt(mw) * 0.9))
-  : 12;
+  ? Math.round(Math.min(22, 8 + Math.sqrt(mw) * 0.45))
+  : 8;
 
 // Locality reference points for matched locations in the Access import.
 const localities = new Map<string, Point>([

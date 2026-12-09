@@ -55,7 +55,7 @@ export function groupFilter(rows: Readiness[], filter: Filter) {
           ? !group.some((row) => row.hasInterimCoverage) &&
             group.some((row) => row.scheduleStatus === "MISMATCHED")
           : filter === "unassessed"
-            ? group.every((row) => row.tpdcEtc === null)
+            ? group.every((row) => row.tpdcEtc === null && !row.isFullyGridReady)
             : group.every((row) => row.scheduleStatus === "ALIGNED"),
     )
     .flat();

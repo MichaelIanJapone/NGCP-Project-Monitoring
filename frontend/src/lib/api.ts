@@ -13,6 +13,7 @@ export type Summary = {
 };
 export type Readiness = {
   plantId: string;
+  plantType?: string | null;
   plantName: string | null;
   company: string | null;
   ratedCapacityMw: number | null;

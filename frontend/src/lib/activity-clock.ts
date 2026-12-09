@@ -47,7 +47,7 @@ export function activityClock(
       : neutral("Released", (end - first) / day - pauseDays);
   if (closed) return neutral("Closed");
   const days = (current - first) / day - pauseDays;
-  if (hasPause && !resumed) return neutral("Paused", days);
+  if (hasPause && !resumed) return neutral(kind === "otca" ? "Stop Time" : "Paused", days);
   if (days > limit) return { days, limit, label: "Overdue", tone: "red" };
   if (days === limit) return { days, limit, label: "Due today", tone: "amber" };
   if (limit - days <= Math.ceil(limit / 5))

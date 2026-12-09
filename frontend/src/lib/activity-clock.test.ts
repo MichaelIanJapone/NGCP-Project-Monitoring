@@ -56,7 +56,7 @@ describe("activity clocks", () => {
     const stop = "2026-01-06";
     const resume = "2026-01-10";
     expect(activityClock("otca", start, null, "2026-01-09", false, stop, resume))
-      .toMatchObject({ days: 5, label: "Paused" });
+      .toMatchObject({ days: 5, label: "Stop Time" });
     expect(activityClock("sis-fs", start, "2026-01-12", "2026-01-25", false, stop, resume))
       .toMatchObject({ days: 7, label: "Released" });
     expect(dueFrom(start, 21, stop, resume, "2026-01-09")).toBeNull();

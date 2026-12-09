@@ -4,6 +4,7 @@ import { effectiveCod, memoCodSource, otcaCodSource } from './latest-cod.js';
 
 const select = {
   id: true, name: true, company: true, ratedMwacCapacityAsPerDoeFile: true, doeTargetCod: true,
+  legacyId: true, planningRiskStatus: true,
   memoByPlants: {
     where: { owner: {
       status: { equals: 'Completed', mode: 'insensitive' },
