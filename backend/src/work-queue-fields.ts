@@ -100,12 +100,13 @@ export function queueFields(stage: Stage, create: boolean): Field[] {
   if (stage === 'connection' && create) return fields.map(field => field.key === 'studyId' ? { ...field, required: true } : field);
   if (!create) return fields.map(field => ({ ...field, required: false }));
   if (stage === 'cota') return [lookup('otcaId', 'Existing OTCA / PASS record', 'pendingCota', true), ...fields];
-  if (stage === 'memos') return [lookup('letterId', 'Approved memo letter', 'approvedLetters', true), ...fields];
   return fields;
 }
 
 export function parseFields(stage: Stage, value: unknown, create: boolean) {
   const shape: Record<string, z.ZodType> = {};
+  if (stage === 'memos' && create) shape.letterId = id.optional();
+  if (stage === 'memos') shape.typeNames = z.array(title).min(1).max(50).optional();
   for (const field of queueFields(stage, create)) {
     const limits = { min: field.min ?? 0, max: field.max ?? 2147483647 };
     const input = field.kind === 'date' ? z.string().date().transform(value => new Date(value))
@@ -116,7 +117,8 @@ export function parseFields(stage: Stage, value: unknown, create: boolean) {
       : field.kind === 'multiple' ? z.array(id).min(field.required ? 1 : 0).max(50)
       : field.kind === 'link' ? z.string().trim().max(4096).pipe(z.url({ protocol: /^https?$/ }))
       : title;
-    shape[field.key] = field.required ? input : field.kind === 'multiple' ? input.optional() : input.nullable().optional();
+    shape[field.key] = field.required && field.key !== 'typeIds'
+      ? input : field.kind === 'multiple' ? input.optional() : input.nullable().optional();
   }
   return z.object(shape).strict().parse(value);
 }

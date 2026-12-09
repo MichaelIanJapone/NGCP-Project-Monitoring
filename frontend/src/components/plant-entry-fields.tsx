@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
 import type { PlantInput } from "../lib/plant-import";
@@ -181,16 +181,18 @@ function PlantLocationEntry({ locations, primary }: {
   );
 }
 
-function NamedChoiceField({ name, label, choices, initial = "" }: {
+export function NamedChoiceField({ name, label, choices, initial = "", onValueChange }: {
   name: string;
   label: string;
   choices: (string | null)[];
   initial?: string;
+  onValueChange?: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   const [menu, setMenu] = useState<"all" | "matches" | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const list = name + "-suggestions";
+  const id = useId();
+  const list = id + "-suggestions";
   const term = menu === "matches" ? value.trim().toLowerCase() : "";
   const options = [...new Set(choices)].filter((choice): choice is string =>
     Boolean(choice?.trim() && choice.toLowerCase().includes(term)),
@@ -206,11 +208,12 @@ function NamedChoiceField({ name, label, choices, initial = "" }: {
         input.current?.focus();
       }
     }}>
-      <label htmlFor={name}>{label}</label>
+      <label htmlFor={id}>{label}</label>
       <div className="plant-named-choice-control">
-        <input ref={input} id={name} name={name} value={value} maxLength={255} autoComplete="off"
+        <input ref={input} id={id} name={name} value={value} maxLength={255} autoComplete="off"
           onChange={event => {
             setValue(event.target.value);
+            onValueChange?.(event.target.value);
             setMenu("matches");
           }}
           onKeyDown={event => {
@@ -229,6 +232,7 @@ function NamedChoiceField({ name, label, choices, initial = "" }: {
           {options.map(option => (
             <li key={option}><Button onClick={() => {
               setValue(option);
+              onValueChange?.(option);
               setMenu(null);
               input.current?.focus();
             }}>{option}</Button></li>

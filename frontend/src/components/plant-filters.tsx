@@ -8,6 +8,7 @@ import "../plant-directory.css";
 
 const regions = ["Luzon", "Visayas", "Mindanao"] as const;
 const regionField = { key: "region", label: "Region" } as const;
+const doeField = { key: "doeStatus", label: "DOE Status" } as const;
 const geaField = { key: "geaId", label: "GEA Status" } as const;
 const plantTypeField = { key: "plantTypeId", label: "Plant Type" } as const;
 const substationField = { key: "substationId", label: "Substation" } as const;
@@ -16,13 +17,13 @@ const powerPlantFields = [
   { key: "ngcpRegion", label: "NGCP Region" },
   { key: "ngcpDistrict", label: "NGCP District" },
   substationField,
-  { key: "doeStatus", label: "DOE Status" },
+  doeField,
   geaField,
   plantTypeField,
   { key: "sisStatus", label: "SIS Status" },
 ] as const;
 const taskForceField = { key: "taskForce200", label: "TF200" } as const;
-const overviewFields = [regionField, substationField, geaField, taskForceField, plantTypeField];
+const overviewFields = [regionField, substationField, doeField, geaField, taskForceField, plantTypeField];
 const allFilterFields = [...powerPlantFields, taskForceField];
 type FilterKey = (typeof allFilterFields)[number]["key"];
 type FilterOption = { value: string; label: string };

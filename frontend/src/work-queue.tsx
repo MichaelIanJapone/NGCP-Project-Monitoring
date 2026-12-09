@@ -9,6 +9,7 @@ import {
 import { Dialog } from "radix-ui";
 import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ClipboardList, Plus, Search, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { NamedChoiceField } from "./components/plant-entry-fields";
 import {
   DeadlineStatus,
   Details,
@@ -425,9 +426,9 @@ export function QueueEditor({
   const cache = useQueryClient();
   const [error, setError] = useState("");
   const [extraRequirements, setExtraRequirements] = useState<number[]>([]);
+  const [editedMemoTypes, setEditedMemoTypes] = useState<string[] | null>(null);
   const [formContext, setFormContext] = useState(() => ({
     creator: String(state.row?.sisCreatorType ?? ""),
-    memoTypes: state.row?.types?.map(type => type.targetId) ?? [],
     uploaded: Boolean(state.row?.sisDashUploadingDate),
     category: String(state.row?.categoryId ?? ""),
   }));
@@ -512,6 +513,11 @@ export function QueueEditor({
       onSaved();
     },
   });
+  const memoTypeOptions = config.data?.options.memoTypes ?? [];
+  const initialMemoTypes = (state.row?.types ?? []).flatMap(({ targetId }) =>
+    memoTypeOptions.find(option => option.id === targetId)?.label ?? [],
+  );
+  const memoTypes = editedMemoTypes ?? (initialMemoTypes.length ? initialMemoTypes : [""]);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!config.data || mutation.isPending) return;
@@ -529,7 +535,13 @@ export function QueueEditor({
       if (messages.length) return setError(messages.join(" "));
     }
     const body: Record<string, unknown> = {};
+    if (state.stage === "memos") {
+      const types = memoTypes.map(value => value.trim()).filter(Boolean);
+      if (!types.length) return setError("Select or enter at least one memo request type.");
+      if (create || JSON.stringify(types) !== JSON.stringify(initialMemoTypes)) body.typeNames = types;
+    }
     for (const field of config.data.fields.filter(fieldVisible)) {
+      if (field.key === "typeIds") continue;
       const initial = initialValue(field, state);
       if (field.kind === "multiple") {
         const values = form.getAll(field.key).map(String).sort();
@@ -580,9 +592,7 @@ export function QueueEditor({
     const memoType = field.key === "newTargetCodEtc" ? "change in cod/sis validity"
       : field.key === "detailsOfApprovedInterimConnection" || field.key === "estimatedTargetCompletionOfInterimConnection"
         ? "request for interim connection" : null;
-    return !memoType || (config.data?.options.memoTypes ?? []).some(
-      option => formContext.memoTypes.includes(option.id) && option.label.trim().toLowerCase() === memoType,
-    );
+    return !memoType || memoTypes.some(value => value.trim().toLowerCase() === memoType);
   }
   const categoryPending = state.stage === "sis-fs" && formContext.uploaded &&
     (!formContext.category || config.data?.options.categories?.some(option =>
@@ -591,14 +601,13 @@ export function QueueEditor({
     (field) =>
       field.required &&
       field.lookup &&
+      field.key !== "typeIds" &&
       !(state.plant && field.key === "plantIds") &&
       !(fixedProject && field.key === "projectId") &&
       !config.data?.options[field.lookup]?.length,
   );
   const missingMessage =
-    missing?.key === "letterId"
-      ? "An approved, unused Memo letter is required before a Memo can be added."
-      : missing?.key === "otcaId"
+    missing?.key === "otcaId"
         ? state.plant
           ? "This plant has no linked OTCA / PASS record waiting for a COTA stage."
           : "There are no OTCA / PASS records waiting for a COTA stage."
@@ -638,9 +647,7 @@ export function QueueEditor({
           <Dialog.Description>
             {state.stage === "cota" && create
               ? "Start COTA for an existing OTCA / PASS record."
-              : state.stage === "memos" && create
-                ? "Select an approved Memo letter to open the request."
-                : "Enter the recorded assignment information."}
+              : "Enter the recorded assignment information."}
           </Dialog.Description>
           {config.isPending ? (
             <p role="status">Loading form…</p>
@@ -654,11 +661,10 @@ export function QueueEditor({
               const target: EventTarget = event.target;
               if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
               const name = target.name;
-              if (!["sisCreatorType", "typeIds", "sisDashUploadingDate", "categoryId"].includes(name)) return;
+              if (!["sisCreatorType", "sisDashUploadingDate", "categoryId"].includes(name)) return;
               const form = new FormData(event.currentTarget);
               setFormContext({
                 creator: String(form.get("sisCreatorType") ?? ""),
-                memoTypes: form.getAll("typeIds").map(String),
                 uploaded: Boolean(form.get("sisDashUploadingDate")),
                 category: String(form.get("categoryId") ?? ""),
               });
@@ -684,6 +690,22 @@ export function QueueEditor({
                   </div>
                 ) : state.plant && field.key === "plantIds" ? (
                   <input key={field.key} type="hidden" name={field.key} value={state.plant.id} />
+                ) : field.key === "typeIds" ? (
+                  <div className="queue-multiple" key={field.key}>
+                    {memoTypes.map((value, index) => (
+                      <NamedChoiceField key={index} name="memoTypeName"
+                        label={index === 0 ? "Memo request type" : `Memo request type ${index + 1}`}
+                        choices={memoTypeOptions.map(option => option.label)} initial={value}
+                        onValueChange={next => setEditedMemoTypes(memoTypes.map((type, position) => position === index ? next : type))}
+                      />
+                    ))}
+                    <Button disabled={memoTypes.length >= 50} onClick={() => setEditedMemoTypes([...memoTypes, ""])}>
+                      Add another type
+                    </Button>
+                    {memoTypes.length > 1 && <Button onClick={() => setEditedMemoTypes(memoTypes.slice(0, -1))}>
+                      Remove last type
+                    </Button>}
+                  </div>
                 ) : (
                   <InputField
                     key={field.key}

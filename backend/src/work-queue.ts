@@ -159,9 +159,10 @@ async function activitySnapshot(tx: Database, stage: ActivityStage, id: string):
 async function save(stage: Stage, raw: unknown, actorId: string, recordId?: string, existingTx?: Database) {
   const parsed = parseFields(stage, raw, !recordId);
   if (!Object.keys(parsed).length) return fail(400, 'Provide at least one changed field');
-  const { plantIds, typeIds, otcaId, letterId, ...data } = parsed;
+  const { plantIds, typeIds, typeNames, otcaId, letterId, ...data } = parsed;
   const changesAny = (...fields: string[]) => !recordId || fields.some(field => field in data);
-  if (stage === 'memos' && ((plantIds as string[] | undefined)?.length === 0 || (typeIds as string[] | undefined)?.length === 0)) {
+  if (stage === 'memos' && ((plantIds as string[] | undefined)?.length === 0 ||
+    (typeIds as string[] | undefined)?.length === 0 || (!recordId && !typeIds && !typeNames))) {
     return fail(400, 'A memo requires a plant and request type');
   }
   const select = { id: true } as const;
@@ -192,12 +193,14 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
       const fields = data as Prisma.MemoUncheckedCreateInput;
       if (recordId) row = await tx.memo.update({ where: { id: recordId }, data: fields, select });
       else {
-        const letter = await tx.memoLetter.findFirst({ where: { id: letterId as string, status: 'APPROVED', memo: null },
-          select: { id: true, title: true, author: { select: { personnelId: true } } } });
-        if (!letter) return fail(409, 'Choose an approved letter that has not been used');
+        const letter = typeof letterId === 'string' ? await tx.memoLetter.findFirst({
+          where: { id: letterId, status: 'APPROVED', memo: null },
+          select: { id: true, title: true, author: { select: { personnelId: true } } },
+        }) : null;
+        if (letterId && !letter) return fail(409, 'Choose an approved letter that has not been used');
         row = await tx.memo.create({ data: {
-          ...fields, letterId: letter.id, title: fields.title || letter.title, status: fields.status || 'Queued',
-          engineerId: fields.engineerId ?? letter.author.personnelId,
+          ...fields, letterId: letter?.id, title: fields.title || letter?.title, status: fields.status || 'Queued',
+          engineerId: fields.engineerId ?? letter?.author.personnelId,
           dateAssigned: fields.dateAssigned ?? new Date(),
         }, select });
       }
@@ -217,7 +220,22 @@ async function save(stage: Stage, raw: unknown, actorId: string, recordId?: stri
 
     await syncPlantLinks(tx, stage, row.id, plantIds as string[] | undefined);
     if (stage === 'sis-fs' && changesAny(...sisReleaseFields)) await validateSisReleaseLinks(tx, row.id);
-    if (stage === 'memos') await syncMemoTypes(tx, row.id, typeIds as string[] | undefined);
+    if (stage === 'memos') {
+      let selectedTypes = typeIds as string[] | undefined;
+      if (typeNames) {
+        selectedTypes = [];
+        const names = new Map((typeNames as string[]).map(name => [name.toLowerCase(), name]));
+        for (const name of names.values()) {
+          const existing = await tx.memoType.findFirst({
+            where: { memoType: { equals: name, mode: 'insensitive' } },
+            orderBy: { id: 'asc' }, select,
+          });
+          const type = existing ?? await tx.memoType.create({ data: { memoType: name }, select });
+          selectedTypes.push(type.id);
+        }
+      }
+      await syncMemoTypes(tx, row.id, selectedTypes);
+    }
     if (stage === 'cota') {
       const cota = await tx.otca.findUniqueOrThrow({ where: { id: row.id }, include: { plants: { select: { targetId: true } } } });
       if (cota.cotaDashUploadingDate && !cota.cotaDashLink?.trim()) {
